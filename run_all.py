@@ -7,7 +7,7 @@ Executes the full pipeline in order:
   Phase 1 -- Data loading, R-peak detection, feature extraction
   Phase 2 -- Clinical decision-rule classifier (synthetic test cases)
   Phase 3 -- Random Forest training & validation
-  Phase 5 -- Clinical validation & FDA-ready documentation
+  Phase 5 -- Validation report (not a regulatory submission)
 
 Usage
 -----
@@ -31,7 +31,7 @@ Output files generated
   ecg_phase3_roc.png               -- ROC curves
   ecg_phase3_importance.png        -- Feature importance
   ecg_phase3_metrics.json          -- Val + test metrics
-  ecg_clinical_validation_report.txt  -- Phase 5 FDA report
+  ecg_clinical_validation_report.txt  -- Phase 5 validation report
   ecg_clinical_validation_report.json -- Phase 5 JSON summary
   ecg_phase5_metrics.png           -- Bootstrap CI bar chart
 """

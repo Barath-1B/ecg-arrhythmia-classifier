@@ -14,7 +14,7 @@ Class labels
   3  Bradycardia
   4  Sinus Tachycardia
 
-Targets (from FDA 510(k) requirements)
+Targets (set by this project, not a regulatory standard)
 ---------------------------------------
   Accuracy   >= 85 %
   Sensitivity >= 85 %  (macro-averaged recall)

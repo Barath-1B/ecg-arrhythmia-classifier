@@ -531,7 +531,7 @@ def run_phase5():
     os.makedirs(REPORTS_DIR, exist_ok=True)
 
     print("\n" + "=" * 65)
-    print("  PHASE 5 -- Clinical Validation & FDA Documentation")
+    print("  PHASE 5 -- Clinical Validation")
     print("=" * 65)
 
     # ---- Load model and dataset -----------------------------------------

@@ -252,6 +252,10 @@ export default function LivePage() {
           <li><strong>Do not use</strong> on anyone with a pacemaker or ICD.</li>
           <li>For screening and education only. This is not a diagnosis.</li>
           <li>
+            <strong>AFib is likely to be missed on this device</strong>, based on simulation. A &ldquo;Normal&rdquo; result does
+            not rule it out.
+          </li>
+          <li>
             <strong>ST and &ldquo;Possible MI&rdquo; results from the AD8232 are unreliable in
             either direction.</strong> Its filters distort the ST segment, so a warning may be
             false, and no warning does not rule out a heart attack. For chest pain or other
