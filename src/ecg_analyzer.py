@@ -129,7 +129,7 @@ FEATURE_MEDIANS = {
     "pnn50":        29.729730,
     "qrs_dur_mean": 115.325899,
     "qrs_dur_std":   4.391157,
-    "p_wave_ratio":  0.700000,
+    "p_wave_ratio":  0.863636,
     "st_elevation": -151.006790,
 }
 _FEATURE_MEDIAN_VEC = np.array([FEATURE_MEDIANS[k] for k in FEATURE_KEYS])

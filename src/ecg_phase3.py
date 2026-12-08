@@ -45,7 +45,7 @@ from sklearn.metrics import (
 from sklearn.model_selection import (
     GridSearchCV,
     GroupShuffleSplit,
-    StratifiedKFold,
+    StratifiedGroupKFold,
 )
 from sklearn.preprocessing import label_binarize
 
@@ -329,10 +329,11 @@ def build_dataset(verbose: bool = True) -> tuple:
 # =============================================================================
 
 def train_model(X_train: np.ndarray, y_train: np.ndarray,
-                verbose: bool = True) -> RandomForestClassifier:
+                groups: np.ndarray, verbose: bool = True) -> RandomForestClassifier:
     """
-    Grid-search over RF hyperparameters using stratified 5-fold CV,
-    optimising for weighted F1.
+    Grid-search over RF hyperparameters using stratified 5-fold CV grouped by
+    record (`groups`), optimising for weighted F1. Windows overlap by 50 %, so
+    ungrouped folds would reward hyperparameters that memorise a record.
 
     Returns the best fitted estimator.
     """
@@ -348,10 +349,10 @@ def train_model(X_train: np.ndarray, y_train: np.ndarray,
         n_jobs=-1,
     )
 
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
+    cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
 
     if verbose:
-        print("\n  Running GridSearchCV (stratified 5-fold, scoring=f1_weighted) ...")
+        print("\n  Running GridSearchCV (record-grouped 5-fold, scoring=f1_weighted) ...")
         t0 = time.time()
 
     gs = GridSearchCV(
@@ -363,7 +364,7 @@ def train_model(X_train: np.ndarray, y_train: np.ndarray,
         refit=True,
         verbose=0,
     )
-    gs.fit(X_train, y_train)
+    gs.fit(X_train, y_train, groups=groups)
 
     if verbose:
         elapsed = time.time() - t0
@@ -659,7 +660,8 @@ def run_phase3(skip_build: bool = False,
 
     # ---- Step 3: train --------------------------------------------------
     print("\n[3] Training Random Forest ...")
-    model = train_model(X_train, y_train, verbose=True)
+    model = train_model(X_train, y_train,
+                        groups=record_ids_trainval[train_idx], verbose=True)
 
     # ---- Step 4: validation set -----------------------------------------
     print("\n[4] Validation-set evaluation:")

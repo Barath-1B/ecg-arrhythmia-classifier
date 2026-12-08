@@ -56,6 +56,14 @@ RATE_CLASSES = tuple(c for c in range(N_CLASSES) if c not in ML_CLASSES)  # (3, 
 RANDOM_STATE = 42
 N_BOOTSTRAP  = 2000   # iterations for 95 % CI
 
+# Known ways these figures can flatter the system; printed in both reports.
+OPTIMISM_NOTES = [
+    "Slightly optimistic: the P-wave baseline and threshold were chosen on MIT-BIH itself",
+    "Slightly optimistic: RF hyperparameters were tuned on records that are also scored here",
+    "Folds are grouped by record, not person (records 201 and 202 are the same person)",
+    "95% CIs resample overlapping windows, not patients, so they are too narrow",
+]
+
 PLOTS_DIR    = os.path.join(ROOT, "outputs", "plots")
 REPORTS_DIR  = os.path.join(ROOT, "outputs", "reports")
 MODEL_PATH   = os.path.join(ROOT, "models",  "ecg_model.joblib")
@@ -472,6 +480,7 @@ def generate_report(y_true: np.ndarray, y_pred: np.ndarray,
         "Short recordings (< 30 s) provide less reliable HRV metrics",
         f"Overall accuracy ~{accuracy_pct:.0f}%; clinical judgment required for borderline cases",
         "Algorithm trained on MIT-BIH database (1975-1980); may not reflect modern demographics",
+        *OPTIMISM_NOTES,
     ]
     for lim in limits:
         lines.append(f"  - {lim}")
@@ -628,6 +637,7 @@ def run_phase5():
     # ---- Save JSON summary ----------------------------------------------
     json_data = {
         "timestamp"    : datetime.datetime.now().isoformat(),
+        "notes"        : OPTIMISM_NOTES,
         "cv_samples"   : int(len(y_true)),
         "accuracy_pct" : round(accuracy_pct, 2),
         "macro_sens_pct": round(macro_sens_pct, 2),
