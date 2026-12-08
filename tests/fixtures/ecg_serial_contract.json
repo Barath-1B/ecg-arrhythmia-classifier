@@ -1,0 +1,125 @@
+{
+  "_comment": "Shared by tests/test_recorder.py and frontend/src/utils/ecgSerial.test.js so the CLI and browser cannot drift apart. mV = adc*vref_mv/1023/gain, minus the median.",
+  "conversion": [
+    {
+      "adc": [
+        0,
+        338,
+        512,
+        675,
+        1023
+      ],
+      "vref_mv": 5000,
+      "gain": 1100,
+      "mv": [
+        -2.274949,
+        -0.773127,
+        0.0,
+        0.724251,
+        2.270506
+      ]
+    },
+    {
+      "adc": [
+        300,
+        338,
+        340,
+        500
+      ],
+      "vref_mv": 5000,
+      "gain": 1100,
+      "mv": [
+        -0.173287,
+        -0.004443,
+        0.004443,
+        0.715365
+      ]
+    },
+    {
+      "adc": [
+        300,
+        338,
+        340,
+        500
+      ],
+      "vref_mv": 4800,
+      "gain": 100,
+      "mv": [
+        -1.829912,
+        -0.046921,
+        0.046921,
+        7.554252
+      ]
+    }
+  ],
+  "lines": [
+    {
+      "line": "# ecg-uno fs=360 adc_max=1023",
+      "type": "boot"
+    },
+    {
+      "line": "# overrun",
+      "type": "overrun"
+    },
+    {
+      "line": "!",
+      "type": "leadoff"
+    },
+    {
+      "line": "512",
+      "type": "sample",
+      "value": 512
+    },
+    {
+      "line": "0",
+      "type": "sample",
+      "value": 0
+    },
+    {
+      "line": "1023\r",
+      "type": "sample",
+      "value": 1023
+    },
+    {
+      "line": "1024",
+      "type": "corrupt"
+    },
+    {
+      "line": "-1",
+      "type": "corrupt"
+    },
+    {
+      "line": "51x",
+      "type": "corrupt"
+    },
+    {
+      "line": "3.5",
+      "type": "corrupt"
+    },
+    {
+      "line": "",
+      "type": "corrupt"
+    },
+    {
+      "line": "# ecg-uno fs=250 adc_max=1023",
+      "type": "corrupt"
+    }
+  ],
+  "clip_limits": [
+    {
+      "vref_mv": 5000,
+      "low": 5,
+      "high": 670
+    },
+    {
+      "vref_mv": 4800,
+      "low": 5,
+      "high": 698
+    },
+    {
+      "vref_mv": 3300,
+      "low": 5,
+      "high": 1018
+    }
+  ]
+}
