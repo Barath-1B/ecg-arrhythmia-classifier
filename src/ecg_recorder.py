@@ -9,8 +9,8 @@ Usage
     python src/ecg_recorder.py --list
     python src/ecg_recorder.py --port COM3 --seconds 30 --out rec.csv
 
-A recording is always one unbroken run of samples. Any gap (electrode off, missed
-sample, corrupt line, restart, silence) aborts it, because joining the pieces would
+A recording is always one unbroken run of samples. Any gap (electrode off, sample
+missed by the UNO, corrupt line, restart, silence) aborts it, because joining the pieces would
 invent RR intervals. Nothing is saved unless the whole recording succeeds.
 
 The line format is shared with the browser recorder and pinned by
@@ -49,6 +49,17 @@ PROBLEMS = {
     "boot":    "The Arduino restarted. Check the USB cable and its power.",
     "silence": f"No data for {SILENCE_S:.0f} s. Was the Arduino unplugged?",
 }
+
+
+SAFETY = """\
+SAFETY: run the laptop on battery, unplugged from the mains, while electrodes are attached.
+        Do not use on anyone with a pacemaker or ICD.
+"""
+LIMITS = """\
+For screening and education only, not diagnosis. On this device:
+  - AFib is likely to be missed (based on simulation). "Normal" does not rule it out.
+  - ST and "Possible MI" results are unreliable. No warning does not rule out a heart attack.
+    For chest pain or other symptoms, get emergency help."""
 
 
 class RecorderError(Exception):
@@ -224,6 +235,7 @@ def record_to_csv(args) -> None:
             f = open(part, "w", newline="\n")
         except OSError as e:
             raise RecorderError(f"Cannot write {args.out}: {e}") from e
+        print(SAFETY)
         with f:
             adc, rate = capture(args.port, args.seconds)
             f.write("# ecg-uno recording\n"
@@ -240,10 +252,11 @@ def record_to_csv(args) -> None:
     clipped = sum(a <= low or a >= high for a in adc) / len(adc)
     if clipped > CLIP_WARN:
         print(f"WARNING: {clipped:.1%} of samples are clipped. "
-              "Check the electrodes, keep still and record again.")
+              "Check the electrodes and keep still. If it keeps happening, the heartbeat may "
+              "be too tall for this amplifier: try a different electrode position.")
     path = f'"{args.out}"' if " " in args.out else args.out
     print(f"Next: python src/ecg_analyzer.py {path}")
-    print("For screening and education only, not diagnosis.")
+    print(LIMITS)
 
 
 def main(argv=None):

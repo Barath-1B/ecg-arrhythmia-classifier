@@ -388,7 +388,8 @@ export default function LivePage() {
             <div className="warning-box" role="alert">
               <strong>Clipped signal:</strong> {(recording.clipped * 100).toFixed(1)}% of samples
               hit the amplifier&rsquo;s limits, so the result may be unreliable. Check the
-              electrodes, keep still and consider recording again.
+              electrodes, keep still and record again. If it keeps happening, the heartbeat may be
+              too tall for this amplifier: try a different electrode position.
             </div>
           )}
           <div className="action-row">

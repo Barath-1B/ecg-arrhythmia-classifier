@@ -43,7 +43,7 @@ ROOT         = os.path.dirname(_HERE)
 sys.path.insert(0, _HERE)
 
 # Reuse the exact deployed decision logic rather than re-deriving it here.
-from ecg_analyzer import _canonical_diagnosis
+from ecg_analyzer import CONFIDENCE_THRESHOLD, _canonical_diagnosis
 from ecg_phase1 import FEATURE_KEYS
 from ecg_phase2 import classify_ecg
 from ecg_phase3 import ML_CLASSES
@@ -76,7 +76,11 @@ REPORT_JSON  = os.path.join(REPORTS_DIR, "ecg_clinical_validation_report.json")
 # 0. HYBRID PREDICTOR (what actually ships)
 # =============================================================================
 
-def hybrid_predict(X: np.ndarray, clf) -> np.ndarray:
+# Non-class outcomes in the `shipped` array returned by hybrid_predict
+INCONCLUSIVE, VT = -1, -2
+
+
+def hybrid_predict(X: np.ndarray, clf) -> tuple:
     """
     Predict class indices with the DEPLOYED decision path (predict_combined),
     operating on cached feature vectors instead of raw signals.
@@ -88,23 +92,52 @@ def hybrid_predict(X: np.ndarray, clf) -> np.ndarray:
     Note on scoring: the shipped tool may return "INCONCLUSIVE" when both the
     rules abstain and ML confidence < CONFIDENCE_THRESHOLD. For a scorable
     confusion matrix we take the ML best guess in that case (forced choice), so
-    every window gets a class in 0..4. This can only understate the deployed
-    system's caution, never overstate its accuracy on windows it does decide.
+    every window gets a class in 0..4. That overstates how often the tool names
+    an arrhythmia, so the real outcome is returned too and reported separately.
+
+    Returns
+    -------
+    preds   : forced-choice class index per window
+    proba   : ML probabilities, shape (n, N_CLASSES)
+    shipped : what predict_combined would return: a class index, INCONCLUSIVE or VT
     """
     raw = clf.predict_proba(X)
     proba = np.zeros((len(X), N_CLASSES))
     for col_idx, cls_idx in enumerate(clf.classes_):
         proba[:, cls_idx] = raw[:, col_idx]
 
-    preds = np.empty(len(X), dtype=int)
+    preds   = np.empty(len(X), dtype=int)
+    shipped = np.empty(len(X), dtype=int)
     for i in range(len(X)):
         features = {k: float(X[i, j]) for j, k in enumerate(FEATURE_KEYS)}
         canon = _canonical_diagnosis(classify_ecg(features)["diagnosis"])
         if canon in CLASSES:
-            preds[i] = CLASSES.index(canon)         # rule owns this window
+            preds[i] = shipped[i] = CLASSES.index(canon)   # rule owns this window
         else:                                       # INCONCLUSIVE / VT -> ML
             preds[i] = int(np.argmax(proba[i]))
-    return preds, proba
+            if canon != "INCONCLUSIVE":
+                shipped[i] = VT
+            elif proba[i].max() >= CONFIDENCE_THRESHOLD:
+                shipped[i] = preds[i]
+            else:
+                shipped[i] = INCONCLUSIVE
+    return preds, proba, shipped
+
+
+def shipped_stats(y_true: np.ndarray, shipped: np.ndarray) -> dict:
+    """Score the tool's real output. INCONCLUSIVE counts as not detected."""
+    def pct(mask):
+        return round(100.0 * float(np.mean(mask)), 2) if len(mask) else None
+    labelled = shipped >= 0
+    return {
+        "inconclusive_pct"         : pct(shipped == INCONCLUSIVE),
+        "accuracy_pct"             : pct(shipped == y_true),
+        "accuracy_when_labelled_pct": pct((shipped == y_true)[labelled]),
+        "sensitivity_pct"          : {name: pct(shipped[y_true == c] == c)
+                                      for c, name in enumerate(CLASSES)},
+        "false_negative_rate"      : pct(shipped[y_true != 0] == 0),
+        "false_positive_rate"      : pct(~np.isin(shipped[y_true == 0], (0, INCONCLUSIVE))),
+    }
 
 
 # =============================================================================
@@ -569,11 +602,12 @@ def run_phase5():
     y_true = y
     y_pred  = np.full(len(y), -1, dtype=int)
     y_proba = np.zeros((len(y), N_CLASSES))
+    shipped = np.full(len(y), INCONCLUSIVE, dtype=int)
     sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
     for fold, (tr, te) in enumerate(sgkf.split(X, y, groups=record_ids), 1):
         ml = np.isin(y[tr], ML_CLASSES)          # train ML on learnable classes only
         clf = clone(model).fit(X[tr][ml], y[tr][ml])
-        y_pred[te], y_proba[te] = hybrid_predict(X[te], clf)
+        y_pred[te], y_proba[te], shipped[te] = hybrid_predict(X[te], clf)
         print(f"    fold {fold}: train={int(ml.sum())} (ml) / {len(tr)}  test={len(te)}")
     print(f"  Out-of-fold predictions: {len(y_true)} samples")
 
@@ -631,6 +665,13 @@ def run_phase5():
         y_true, y_pred, y_proba, roc_auc,
         per_class_metrics, safety, confusions, dangerous, cm
     )
+    as_shipped = shipped_stats(y_true, shipped)
+    report_text += (
+        "\n\n  AS SHIPPED\n"
+        "  The figures above force a best guess on every window. The tool itself\n"
+        "  answers INCONCLUSIVE when unsure, counted below as not detected.\n"
+        + json.dumps(as_shipped, indent=2) + "\n"
+    )
     write_report(report_text, REPORT_PATH)
     print(report_text)
 
@@ -658,6 +699,7 @@ def run_phase5():
         "failure_analysis"              : confusions,
         "dangerous_misclassifications"  : dangerous,
         "clinical_safety"               : safety,
+        "as_shipped"                    : as_shipped,
     }
     with open(REPORT_JSON, "w") as f:
         json.dump(json_data, f, indent=2)

@@ -43,7 +43,7 @@ browse a history of past analyses.
 ## Features
 
 - **Live recording from an AD8232 + Arduino UNO** — 360 Hz over USB, in the browser (Web Serial)
-  or from the command line, with electrode-off and lost-sample detection
+  or from the command line, with electrode-off detection
 - **Pan & Tompkins R-peak detection** — widely used QRS detection algorithm
 - **11 clinical features** — heart rate (mean/std), RR coefficient of variation, RR entropy,
   SDNN, RMSSD, pNN50, QRS duration (mean/std), P-wave ratio, ST elevation
@@ -134,14 +134,27 @@ anyone.
 Evaluated by **5-fold record-level cross-validation** over **4,946 windows** from the MIT-BIH
 Arrhythmia Database. The split is grouped by patient record, so a patient's overlapping
 windows never appear in both training and evaluation (leakage-free). Every window is scored
-out-of-fold by a system that never saw its record. **The numbers below grade the hybrid
-pipeline that actually ships** — Phase 2 rules first, then the Random Forest fallback — not a
-bare model. They are copied verbatim from `outputs/reports/ecg_clinical_validation_report.json`
+out-of-fold by a system that never saw its record. The numbers grade the hybrid
+pipeline (Phase 2 rules first, then the Random Forest fallback), not a bare model. They come from `outputs/reports/ecg_clinical_validation_report.json`
 (regenerate with `python run_all.py`).
 
 The classifier is split by design: the **ML model owns Normal / AFib / PVC** (all learnable,
 multi-record); the **deterministic rules own Bradycardia / Tachycardia** (rate-defined). See
 [Methodology](#methodology-why-this-approach) for why.
+
+**The tool answers "INCONCLUSIVE" when it is unsure, on 11.8% of these windows.** The first table
+shows its real output, with INCONCLUSIVE counted as not detected. The tables after it force a best
+guess on every window, so that all of them can be scored.
+
+| | As shipped | Forced best guess |
+|---|---|---|
+| Accuracy | **75.8%** (86.0% of windows given one of the five labels) | 81.6% |
+| AFib sensitivity | **61.0%** | 70.8% |
+| PVC sensitivity | **43.6%** | 60.6% |
+| Arrhythmia read as Normal (target < 12%) | **21.3% — FAIL** | 29.4% — FAIL |
+| Normal flagged as arrhythmia (target < 8%) | **6.1% — met** | 9.2% — FAIL |
+
+Forced best guess, in detail:
 
 | Metric | Score | Target |
 |--------|-------|--------|
@@ -174,14 +187,14 @@ Per-class results (bootstrap 95% CI on out-of-fold predictions):
 >   borderline records. Fixing this needs a larger, more balanced dataset.
 > - **Macro sensitivity is low** largely because it averages in those two zeros.
 
-**Safety checks (arrhythmia vs Normal), current run:**
+**Safety checks (arrhythmia vs Normal), forced best guess:**
 - False-negative rate (arrhythmia read as Normal): **29.4%** (418/1420) — target < 12% — **FAIL**
 - False-positive rate (Normal flagged): **9.2%** (323/3526) — target < 8% — **FAIL**
 - Overall safety gate: **FAIL**
 
 > **What changed in the latest retrain.** The P-wave feature used to depend on the recording's
 > voltage offset; it is now measured from each beat's own baseline. Hyperparameter search is now
-> grouped by record. Compared with the previous model, AFib sensitivity rose from 57.9% to 70.8% and
+> grouped by record. Compared with the previous model on forced best guesses, AFib sensitivity rose from 57.9% to 70.8% and
 > the false-negative rate fell from 36.1% to 29.4%, but the false-positive rate rose from 8.3% to
 > 9.2%.
 
@@ -331,7 +344,7 @@ pip install -r requirements.txt
 The MIT-BIH database is not included in this repo (74 MB). Download it with one command:
 
 ```bash
-python -c "import wfdb; wfdb.dl_database('mitdb', 'data/mit-bih-arrhythmia-database-1.0.0')"
+python -c "import wfdb; wfdb.dl_database('mitdb', 'data/mit-bih-arrhythmia-database-1.0.0/mit-bih-arrhythmia-database-1.0.0')"
 ```
 
 Or download manually from [PhysioNet](https://physionet.org/content/mitdb/1.0.0/).
@@ -423,32 +436,45 @@ Upload a raw ECG CSV for analysis.
 | `patient_id` | no | Echoed back in the report |
 | `sampling_rate` | no | One of `256` / `360` / `500` (default `360`); anything else is rejected with 400 |
 
-**Response:**
+**Response** for `samples/mitbih_100_30s.csv`:
 
 ```json
 {
-  "diagnosis": "PVC",
-  "confidence": 0.94,
-  "severity": "MODERATE",
-  "recommendation": "Frequent PVC pattern detected. Recommend Holter monitoring.",
-  "warnings": ["High PVC burden"],
+  "patient_id": "DEMO",
+  "timestamp": "2026-12-09T00:05:27.547539",
+  "diagnosis": "Normal",
+  "confidence": 0.95,
+  "severity": "NONE",
+  "recommendation": "No immediate action required. Routine follow-up as appropriate.",
+  "warnings": [
+    "Low HRV: SDNN=47.6 ms (< 50.0 ms)"
+  ],
+  "method": "clinical_rules",
   "metrics": {
-    "hr_mean": 72.4,
-    "hr_std": 8.1,
-    "rr_cv": 0.11,
-    "sdnn": 48.3,
-    "rmssd": 31.7,
-    "qrs_dur_mean": 118.5,
-    "st_elevation": 12.0
+    "hr_mean": 73.8462,
+    "hr_std": 4.3698,
+    "rr_cv": 0.0587,
+    "rr_entropy": 0.6053,
+    "sdnn": 47.5824,
+    "rmssd": 74.0594,
+    "pnn50": 14.2857,
+    "qrs_dur_mean": 93.0931,
+    "qrs_dur_std": 5.6161,
+    "p_wave_ratio": 1.0,
+    "st_elevation": -157.9369,
+    "r_peaks_detected": 37,
+    "duration_s": 30.0
   },
   "ml_probabilities": {
-    "Normal": 0.02,
-    "AFib": 0.01,
-    "PVC": 0.94,
-    "Bradycardia": 0.02,
-    "Tachycardia": 0.01
+    "Normal": 0.9999,
+    "AFib": 0.0,
+    "PVC": 0.0001,
+    "Bradycardia": 0.0,
+    "Tachycardia": 0.0
   },
-  "disclaimer": "⚠️  FOR SCREENING PURPOSES ONLY. This device is NOT a diagnostic tool. Results must be reviewed by a qualified healthcare professional before any clinical decision is made. Do not use as a substitute for professional medical advice, diagnosis, or treatment."
+  "disclaimer": "⚠️  FOR SCREENING PURPOSES ONLY. This device is NOT a diagnostic tool. Results must be reviewed by a qualified healthcare professional before any clinical decision is made. Do not use as a substitute for professional medical advice, diagnosis, or treatment.",
+  "error": null,
+  "analysis_id": "6be3a7cf-14d2-4114-bbb5-a837c85e4a81"
 }
 ```
 

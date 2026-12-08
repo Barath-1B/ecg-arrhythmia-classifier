@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-08T23:42:11.650360",
+  "timestamp": "2026-12-09T00:04:53.217558",
   "notes": [
     "Slightly optimistic: the P-wave baseline and threshold were chosen on MIT-BIH itself",
     "Slightly optimistic: RF hyperparameters were tuned on records that are also scored here",
@@ -286,5 +286,19 @@
     "fpr_target_pct": 8.0,
     "fnr_pass": false,
     "fpr_pass": false
+  },
+  "as_shipped": {
+    "inconclusive_pct": 11.83,
+    "accuracy_pct": 75.82,
+    "accuracy_when_labelled_pct": 86.03,
+    "sensitivity_pct": {
+      "Normal": 87.92,
+      "AFib": 60.99,
+      "PVC": 43.63,
+      "Bradycardia": 0.0,
+      "Tachycardia": 0.0
+    },
+    "false_negative_rate": 21.27,
+    "false_positive_rate": 6.13
   }
 }

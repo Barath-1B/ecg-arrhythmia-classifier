@@ -4,7 +4,7 @@
   Device        : Portable ECG Monitor with Arrhythmia Detector
   Algorithm     : Pan-Tompkins + hybrid (Phase 2 rules -> Random Forest)
                   ML owns Normal/AFib/PVC; rules own Bradycardia/Tachycardia
-  Report date   : 2026-12-08 23:42
+  Report date   : 2026-12-09 00:04
   Intended use  : Research/education screening prototype (adults)
   Regulatory    : NOT FDA cleared -- not a medical device
 
@@ -127,3 +127,21 @@
 ========================================================================
   END OF CLINICAL VALIDATION SUMMARY
 ========================================================================
+
+  AS SHIPPED
+  The figures above force a best guess on every window. The tool itself
+  answers INCONCLUSIVE when unsure, counted below as not detected.
+{
+  "inconclusive_pct": 11.83,
+  "accuracy_pct": 75.82,
+  "accuracy_when_labelled_pct": 86.03,
+  "sensitivity_pct": {
+    "Normal": 87.92,
+    "AFib": 60.99,
+    "PVC": 43.63,
+    "Bradycardia": 0.0,
+    "Tachycardia": 0.0
+  },
+  "false_negative_rate": 21.27,
+  "false_positive_rate": 6.13
+}

@@ -18,7 +18,7 @@ frontend/dist/
 .DS_Store
 Thumbs.db
 
-# Large training data (download with: python -c "import wfdb; wfdb.dl_database('mitdb', 'data/mit-bih-arrhythmia-database-1.0.0')")
+# Large training data (download with: python -c "import wfdb; wfdb.dl_database('mitdb', 'data/mit-bih-arrhythmia-database-1.0.0/mit-bih-arrhythmia-database-1.0.0')")
 data/mit-bih-arrhythmia-database-1.0.0/
 data/mit-bih-arrhythmia-database-1.0.0.zip
 data/ecg_dataset_cache.npz

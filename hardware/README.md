@@ -72,7 +72,7 @@ python src/ecg_analyzer.py rec.csv --patient-id P001
 ```
 
 Both discard the first 3 seconds while the signal settles. Both stop if an electrode comes off or
-a sample is lost, because joining the pieces would create heartbeat intervals that never happened.
+the UNO misses a sample, because joining the pieces would create heartbeat intervals that never happened.
 
 ## Calibrate
 
@@ -84,6 +84,9 @@ Readings are converted with `mV = adc * vref_mv / 1023 / gain`, and then the med
 - **Gain** (default 1100): Analog Devices' evaluation board totals 1100 (100 x 11), but some
   breakout boards are described as 100. An R peak is usually about 0.5 to 2 mV. If yours is about
   11 times too large or too small, the gain setting is wrong.
+- **Range:** at a gain of 1100 the board can only show about +/-1.5 mV, so a tall but healthy R peak
+  can be cut off. Changing the gain setting does not help, because the board itself is the limit.
+  Try a different electrode position.
 
 ## Troubleshooting
 
@@ -94,7 +97,7 @@ Readings are converted with `mV = adc * vref_mv / 1023 / gain`, and then the med
 | Always `!` | Press the electrodes down, check the cable is fully inserted, check D10 and D11 |
 | Thick, fuzzy trace | Mains hum: run on battery and move away from chargers and power cables |
 | Slow drift | Breathing or movement: sit still and use fresh electrodes |
-| Flat at the top or bottom | The signal is hitting its limits: wait for it to settle, reseat the electrodes |
+| Flat at the top or bottom, or a clipping warning | Reseat the electrodes and keep still. If it continues, the R peak may be too tall for the board: move the electrodes |
 | Upside-down trace | RA and LA are swapped |
 
 ## Limitations
@@ -106,6 +109,7 @@ Readings are converted with `mV = adc * vref_mv / 1023 / gain`, and then the med
   called AFib fell by more than half (see `outputs/reports/ecg_ad8232_simulation.json`). A "Normal"
   result from this device does not rule out AFib.
 - One lead only, with 10-bit readings (about 4.4 uV per step at the default settings).
+- Data lost on the USB link itself is not always detected, because samples are not numbered.
 - The classifier was trained on MIT-BIH recordings, not on recordings from this device.
 
 ## Serial format
