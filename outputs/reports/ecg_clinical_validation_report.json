@@ -1,160 +1,286 @@
 {
-  "timestamp": "2026-07-08T20:47:35.205639",
+  "timestamp": "2026-12-08T18:51:21.706180",
+  "evaluation": {
+    "scheme": "nested 5-fold cross-validation grouped by patient (StratifiedGroupKFold); RF hyperparameters re-tuned in each outer fold on its training patients only",
+    "ci_method": "patient-level cluster bootstrap, 2000 draws, 95% percentile interval",
+    "n_patients": 45,
+    "n_records": 46,
+    "folds": [
+      {
+        "fold": 1,
+        "train_patients": 35,
+        "test_patients": 10,
+        "test_windows": 1172,
+        "best_params": {
+          "n_estimators": 50,
+          "max_depth": 10,
+          "min_samples_split": 15
+        }
+      },
+      {
+        "fold": 2,
+        "train_patients": 37,
+        "test_patients": 8,
+        "test_windows": 944,
+        "best_params": {
+          "n_estimators": 50,
+          "max_depth": 20,
+          "min_samples_split": 15
+        }
+      },
+      {
+        "fold": 3,
+        "train_patients": 37,
+        "test_patients": 8,
+        "test_windows": 1000,
+        "best_params": {
+          "n_estimators": 100,
+          "max_depth": 10,
+          "min_samples_split": 10
+        }
+      },
+      {
+        "fold": 4,
+        "train_patients": 37,
+        "test_patients": 8,
+        "test_windows": 930,
+        "best_params": {
+          "n_estimators": 50,
+          "max_depth": 15,
+          "min_samples_split": 10
+        }
+      },
+      {
+        "fold": 5,
+        "train_patients": 34,
+        "test_patients": 11,
+        "test_windows": 900,
+        "best_params": {
+          "n_estimators": 50,
+          "max_depth": 10,
+          "min_samples_split": 15
+        }
+      }
+    ]
+  },
   "cv_samples": 4946,
-  "accuracy_pct": 79.07,
-  "macro_sens_pct": 39.71,
-  "macro_spec_pct": 90.36,
-  "roc_auc": 0.9149,
+  "accuracy_pct": 80.53,
+  "macro_sens_pct": 42.61,
+  "macro_spec_pct": 92.61,
+  "roc_auc": 0.9336,
+  "overall_ci": {
+    "accuracy": {
+      "value": 0.8053,
+      "ci_low": 0.7286,
+      "ci_high": 0.8755,
+      "n_defined": 2000
+    },
+    "macro_sens": {
+      "value": 0.4261,
+      "ci_low": 0.3623,
+      "ci_high": 0.6047,
+      "n_defined": 2000
+    },
+    "macro_spec": {
+      "value": 0.9261,
+      "ci_low": 0.8955,
+      "ci_high": 0.9508,
+      "n_defined": 2000
+    },
+    "roc_auc": {
+      "value": 0.9336,
+      "ci_low": 0.8881,
+      "ci_high": 0.9666,
+      "n_defined": 2000
+    },
+    "fnr": {
+      "value": 0.2183,
+      "ci_low": 0.1035,
+      "ci_high": 0.3766,
+      "n_defined": 2000
+    },
+    "fpr": {
+      "value": 0.0961,
+      "ci_low": 0.0456,
+      "ci_high": 0.1571,
+      "n_defined": 2000
+    }
+  },
   "per_class": {
     "Normal": {
       "sensitivity": {
-        "value": 0.9169,
-        "ci_low": 0.9077,
-        "ci_high": 0.9259
+        "value": 0.9039,
+        "ci_low": 0.8429,
+        "ci_high": 0.9544,
+        "n_defined": 2000
       },
       "specificity": {
-        "value": 0.6394,
-        "ci_low": 0.6148,
-        "ci_high": 0.6637
+        "value": 0.7817,
+        "ci_low": 0.6234,
+        "ci_high": 0.8965,
+        "n_defined": 2000
       },
       "precision": {
-        "value": 0.8633,
-        "ci_low": 0.8521,
-        "ci_high": 0.8743
+        "value": 0.9114,
+        "ci_low": 0.8407,
+        "ci_high": 0.9625,
+        "n_defined": 2000
       },
       "f1": {
-        "value": 0.8893,
-        "ci_low": 0.8817,
-        "ci_high": 0.8969
+        "value": 0.9076,
+        "ci_low": 0.8593,
+        "ci_high": 0.9466,
+        "n_defined": 2000
       },
-      "support": 3526
+      "support": 3526,
+      "patients": 38
     },
     "AFib": {
       "sensitivity": {
-        "value": 0.5791,
-        "ci_low": 0.5349,
-        "ci_high": 0.624
+        "value": 0.6099,
+        "ci_low": 0.3426,
+        "ci_high": 0.8545,
+        "n_defined": 2000
       },
       "specificity": {
-        "value": 0.9805,
-        "ci_low": 0.9761,
-        "ci_high": 0.9843
+        "value": 0.9585,
+        "ci_low": 0.9158,
+        "ci_high": 0.991,
+        "n_defined": 2000
       },
       "precision": {
-        "value": 0.7642,
-        "ci_low": 0.7201,
-        "ci_high": 0.8056
+        "value": 0.6162,
+        "ci_low": 0.2349,
+        "ci_high": 0.8962,
+        "n_defined": 2000
       },
       "f1": {
-        "value": 0.6589,
-        "ci_low": 0.6208,
-        "ci_high": 0.6952
+        "value": 0.613,
+        "ci_low": 0.307,
+        "ci_high": 0.8029,
+        "n_defined": 2000
       },
-      "support": 487
+      "support": 487,
+      "patients": 7
     },
     "PVC": {
       "sensitivity": {
-        "value": 0.4895,
-        "ci_low": 0.4558,
-        "ci_high": 0.5231
+        "value": 0.6168,
+        "ci_low": 0.3968,
+        "ci_high": 0.7812,
+        "n_defined": 2000
       },
       "specificity": {
-        "value": 0.9188,
-        "ci_low": 0.9106,
-        "ci_high": 0.9272
+        "value": 0.911,
+        "ci_low": 0.8552,
+        "ci_high": 0.9537,
+        "n_defined": 2000
       },
       "precision": {
-        "value": 0.541,
-        "ci_low": 0.5061,
-        "ci_high": 0.5779
+        "value": 0.5755,
+        "ci_low": 0.3251,
+        "ci_high": 0.7686,
+        "n_defined": 2000
       },
       "f1": {
-        "value": 0.514,
-        "ci_low": 0.485,
-        "ci_high": 0.5444
+        "value": 0.5955,
+        "ci_low": 0.3761,
+        "ci_high": 0.7351,
+        "n_defined": 2000
       },
-      "support": 809
+      "support": 809,
+      "patients": 19
     },
     "Bradycardia": {
       "sensitivity": {
         "value": 0.0,
         "ci_low": 0.0,
-        "ci_high": 0.0
+        "ci_high": 0.0,
+        "n_defined": 1247
       },
       "specificity": {
         "value": 0.9793,
-        "ci_low": 0.9751,
-        "ci_high": 0.983
+        "ci_low": 0.947,
+        "ci_high": 0.9982,
+        "n_defined": 2000
       },
       "precision": {
         "value": 0.0,
         "ci_low": 0.0,
-        "ci_high": 0.0
+        "ci_high": 0.0,
+        "n_defined": 1991
       },
       "f1": {
         "value": 0.0,
         "ci_low": 0.0,
-        "ci_high": 0.0
+        "ci_high": 0.0,
+        "n_defined": 1243
       },
-      "support": 119
+      "support": 119,
+      "patients": 1
     },
     "Tachycardia": {
       "sensitivity": {
         "value": 0.0,
         "ci_low": 0.0,
-        "ci_high": 0.0
+        "ci_high": 0.0,
+        "n_defined": 1920
       },
       "specificity": {
         "value": 1.0,
         "ci_low": 1.0,
-        "ci_high": 1.0
+        "ci_high": 1.0,
+        "n_defined": 2000
       },
       "precision": {
-        "value": 0.0,
-        "ci_low": 0.0,
-        "ci_high": 0.0
+        "value": null,
+        "ci_low": null,
+        "ci_high": null,
+        "n_defined": 0
       },
       "f1": {
-        "value": 0.0,
-        "ci_low": 0.0,
-        "ci_high": 0.0
+        "value": null,
+        "ci_low": null,
+        "ci_high": null,
+        "n_defined": 0
       },
-      "support": 5
+      "support": 5,
+      "patients": 3
     }
   },
   "confusion_matrix": [
     [
-      3233,
-      34,
-      168,
+      3187,
+      81,
+      167,
       91,
       0
     ],
     [
-      64,
-      282,
-      141,
+      28,
+      297,
+      162,
       0,
       0
     ],
     [
-      351,
-      53,
-      396,
+      197,
+      104,
+      499,
       9,
       0
     ],
     [
-      92,
+      82,
       0,
-      27,
+      37,
       0,
       0
     ],
     [
-      5,
+      3,
       0,
-      0,
+      2,
       0,
       0
     ]
@@ -163,26 +289,26 @@
     {
       "true_class": "PVC",
       "pred_class": "Normal",
-      "count": 351,
-      "rate": 0.4339
+      "count": 197,
+      "rate": 0.2435
     },
     {
       "true_class": "Normal",
       "pred_class": "PVC",
-      "count": 168,
-      "rate": 0.0476
+      "count": 167,
+      "rate": 0.0474
     },
     {
       "true_class": "AFib",
       "pred_class": "PVC",
-      "count": 141,
-      "rate": 0.2895
+      "count": 162,
+      "rate": 0.3326
     },
     {
-      "true_class": "Bradycardia",
-      "pred_class": "Normal",
-      "count": 92,
-      "rate": 0.7731
+      "true_class": "PVC",
+      "pred_class": "AFib",
+      "count": 104,
+      "rate": 0.1286
     },
     {
       "true_class": "Normal",
@@ -191,28 +317,28 @@
       "rate": 0.0258
     },
     {
-      "true_class": "AFib",
+      "true_class": "Bradycardia",
       "pred_class": "Normal",
-      "count": 64,
-      "rate": 0.1314
-    },
-    {
-      "true_class": "PVC",
-      "pred_class": "AFib",
-      "count": 53,
-      "rate": 0.0655
+      "count": 82,
+      "rate": 0.6891
     },
     {
       "true_class": "Normal",
       "pred_class": "AFib",
-      "count": 34,
-      "rate": 0.0096
+      "count": 81,
+      "rate": 0.023
     },
     {
       "true_class": "Bradycardia",
       "pred_class": "PVC",
-      "count": 27,
-      "rate": 0.2269
+      "count": 37,
+      "rate": 0.3109
+    },
+    {
+      "true_class": "AFib",
+      "pred_class": "Normal",
+      "count": 28,
+      "rate": 0.0575
     },
     {
       "true_class": "PVC",
@@ -223,59 +349,65 @@
     {
       "true_class": "Tachycardia",
       "pred_class": "Normal",
-      "count": 5,
-      "rate": 1.0
+      "count": 3,
+      "rate": 0.6
+    },
+    {
+      "true_class": "Tachycardia",
+      "pred_class": "PVC",
+      "count": 2,
+      "rate": 0.4
     }
   ],
   "dangerous_misclassifications": [
     {
       "true": "AFib",
       "pred": "Normal",
-      "count": 64,
+      "count": 28,
       "status": "FAIL"
     },
     {
       "true": "PVC",
       "pred": "Normal",
-      "count": 351,
+      "count": 197,
       "status": "FAIL"
     },
     {
       "true": "Bradycardia",
       "pred": "Normal",
-      "count": 92,
+      "count": 82,
       "status": "FAIL"
     },
     {
       "true": "Tachycardia",
       "pred": "Normal",
-      "count": 5,
+      "count": 3,
       "status": "FAIL"
     },
     {
       "true": "AFib",
       "pred": "PVC",
-      "count": 141,
+      "count": 162,
       "status": "FAIL"
     },
     {
       "true": "Tachycardia",
       "pred": "PVC",
-      "count": 0,
-      "status": "PASS"
+      "count": 2,
+      "status": "FAIL"
     }
   ],
   "clinical_safety": {
-    "false_negative_rate": 36.06,
-    "false_positive_rate": 8.31,
-    "missed_arrhythmias": 512,
+    "false_negative_rate": 21.83,
+    "false_positive_rate": 9.61,
+    "missed_arrhythmias": 310,
     "total_arrhythmias": 1420,
-    "false_alarms": 293,
+    "false_alarms": 339,
     "total_normals": 3526,
-    "arrhythmia_substitutions": 230,
-    "substitution_rate_pct": 16.2,
-    "misclassified_arrhythmias": 742,
-    "arrhythmia_error_rate_pct": 52.25,
+    "arrhythmia_substitutions": 314,
+    "substitution_rate_pct": 22.11,
+    "misclassified_arrhythmias": 624,
+    "arrhythmia_error_rate_pct": 43.94,
     "fnr_target_pct": 12.0,
     "fpr_target_pct": 8.0,
     "fnr_pass": false,
