@@ -10,7 +10,7 @@ export function readFileAsText(file) {
   })
 }
 
-export function validateECGFile(file, samplingRate) {
+export function validateECGFile(file) {
   // Check file extension
   const ext = file.name.split('.').pop().toLowerCase()
   if (!ALLOWED_FILE_TYPES.includes(ext)) {
@@ -25,8 +25,8 @@ export function validateECGFile(file, samplingRate) {
   return ext
 }
 
-export async function parseAndValidateECGContent(text, samplingRate) {
-  // Parse CSV for the upload preview only (row count + duration).
+export async function parseAndValidateECGContent(text) {
+  // Parse CSV for the upload preview only (row count).
   // The server enforces min-duration and numeric validation on analyze.
   const lines = text
     .split('\n')
@@ -35,25 +35,23 @@ export async function parseAndValidateECGContent(text, samplingRate) {
 
   return {
     lines,
-    duration: (lines.length / samplingRate).toFixed(1),
     rowCount: lines.length,
   }
 }
 
-export async function validateAndParseECGFile(file, samplingRate) {
+export async function validateAndParseECGFile(file) {
   // Validate file extension and properties
-  validateECGFile(file, samplingRate)
+  validateECGFile(file)
 
   // Read file content
   const text = await readFileAsText(file)
 
   // Parse and validate content
-  const contentInfo = await parseAndValidateECGContent(text, samplingRate)
+  const contentInfo = await parseAndValidateECGContent(text)
 
   return {
     name: file.name,
     size: (file.size / 1024).toFixed(1) + ' KB',
     rows: contentInfo.rowCount,
-    duration: contentInfo.duration,
   }
 }

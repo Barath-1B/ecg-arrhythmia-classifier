@@ -10,3 +10,4 @@ matplotlib>=3.4
 wfdb>=3.4
 flask>=3.0
 flask-cors>=4.0
+pyserial>=3.5

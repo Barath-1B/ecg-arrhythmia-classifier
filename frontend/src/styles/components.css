@@ -44,6 +44,11 @@
 .nav-link:hover { background: rgba(255,255,255,0.12); color: white; text-decoration: none; }
 .nav-link.active { background: rgba(255,255,255,0.18); color: white; }
 
+@media (max-width: 768px) {
+  .header { height: auto; flex-wrap: wrap; padding: 0.5rem 1rem; gap: 0.25rem; }
+  .nav-link { padding: 0.4rem 0.6rem; }
+}
+
 /* ============================================================
    Upload Form
    ============================================================ */
@@ -434,4 +439,42 @@
   background: var(--color-bg);
   border: 1px solid var(--color-border);
   color: var(--color-text);
+}
+
+/* ============================================================
+   Live Recording
+   ============================================================ */
+.live-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.live-page h1 { font-size: 1.5rem; }
+.live-page > .warning-box ul { padding-left: 1.1rem; }
+.live-page .results-container { margin-top: 0; }
+.live-page .action-row,
+.live-page .card > .warning-box { margin-top: 1rem; }
+
+.live-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0 1rem;
+}
+
+.live-value {
+  font-size: 1.1rem;
+  font-weight: 700;
+  margin-top: 0.25rem;
+}
+
+/* The script draws the trace in `color` and the grid in the border colour. */
+.live-canvas {
+  display: block;
+  width: 100%;
+  height: 240px;
+  color: var(--color-primary);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
 }
