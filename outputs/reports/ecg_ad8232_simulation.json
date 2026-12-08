@@ -1,0 +1,111 @@
+{
+  "_note": "SIMULATION, not a hardware measurement. Agreement between the analyzer's output on original MIT-BIH signals and on the same signals passed through an approximate AD8232 + UNO chain. This is agreement, NOT accuracy: no annotations are used, and the deployed model was trained on these same records. Records 102 and 104 have no MLII lead; their first channel is used.",
+  "chain": {
+    "band_hz": [
+      0.5,
+      40.0
+    ],
+    "filter": "causal 2nd-order Butterworth band edges",
+    "gain": 1100.0,
+    "clip_v": [
+      0.0,
+      3.3
+    ],
+    "mid_v": 1.65,
+    "adc_bits": 10,
+    "adc_vref_v": 5.0,
+    "fs_hz": 360,
+    "settling_s": 3,
+    "window_s": 30
+  },
+  "first_window_per_record": {
+    "windows": 48,
+    "same_diagnosis": 41,
+    "changed_diagnosis": 7,
+    "agreement_pct": 85.4,
+    "afib_calls": {
+      "original": 6,
+      "simulated": 2,
+      "both": 2
+    },
+    "mean_p_wave_ratio": {
+      "original": 0.615,
+      "simulated": 0.716
+    },
+    "diagnoses": {
+      "original": {
+        "Normal": 31,
+        "AFib": 6,
+        "PVC": 8,
+        "Bradycardia": 2,
+        "INCONCLUSIVE": 1
+      },
+      "simulated": {
+        "Normal": 30,
+        "INCONCLUSIVE": 7,
+        "AFib": 2,
+        "PVC": 7,
+        "Bradycardia": 2
+      }
+    }
+  },
+  "all_windows": {
+    "windows": 2880,
+    "same_diagnosis": 2429,
+    "changed_diagnosis": 451,
+    "agreement_pct": 84.3,
+    "afib_calls": {
+      "original": 259,
+      "simulated": 100,
+      "both": 88
+    },
+    "mean_p_wave_ratio": {
+      "original": 0.628,
+      "simulated": 0.726
+    },
+    "diagnoses": {
+      "original": {
+        "Normal": 1850,
+        "INCONCLUSIVE": 276,
+        "AFib": 259,
+        "PVC": 419,
+        "Bradycardia": 71,
+        "Ventricular Tachycardia": 2,
+        "ERROR": 3
+      },
+      "simulated": {
+        "Normal": 1819,
+        "INCONCLUSIVE": 446,
+        "AFib": 100,
+        "PVC": 444,
+        "Bradycardia": 68,
+        "Ventricular Tachycardia": 3
+      }
+    }
+  },
+  "mean_clipped_sample_pct": 1.245,
+  "records_over_1pct_clipped": [
+    103,
+    106,
+    107,
+    109,
+    113,
+    114,
+    115,
+    116,
+    119,
+    122,
+    123,
+    124,
+    203,
+    208,
+    213,
+    214,
+    217,
+    219,
+    220,
+    223,
+    230,
+    233
+  ]
+}
