@@ -37,8 +37,8 @@ Output files generated
 """
 
 import argparse
-import sys
 import os
+import sys
 import time
 
 _ROOT = os.path.dirname(os.path.abspath(__file__))

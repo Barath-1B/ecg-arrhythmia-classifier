@@ -19,20 +19,22 @@ Requires:  ecg_model.joblib  (trained RF)
            ecg_dataset_cache.npz  (feature matrix + labels)
 """
 
+import datetime
+import json
 import os
 import sys
-import json
-import datetime
 import warnings
-import numpy as np
+
 import matplotlib
+import numpy as np
+
 matplotlib.use("Agg")
+import joblib
 import matplotlib.pyplot as plt
+from sklearn.base import clone
 from sklearn.metrics import confusion_matrix, roc_auc_score
 from sklearn.model_selection import StratifiedGroupKFold
-from sklearn.base import clone
 from sklearn.preprocessing import label_binarize
-import joblib
 
 warnings.filterwarnings("ignore")
 
@@ -41,10 +43,10 @@ ROOT         = os.path.dirname(_HERE)
 sys.path.insert(0, _HERE)
 
 # Reuse the exact deployed decision logic rather than re-deriving it here.
+from ecg_analyzer import _canonical_diagnosis
 from ecg_phase1 import FEATURE_KEYS
 from ecg_phase2 import classify_ecg
 from ecg_phase3 import ML_CLASSES
-from ecg_analyzer import _canonical_diagnosis
 
 CLASSES      = ["Normal", "AFib", "PVC", "Bradycardia", "Tachycardia"]
 N_CLASSES    = len(CLASSES)
@@ -243,9 +245,6 @@ def clinical_safety_stats(y_true: np.ndarray, y_pred: np.ndarray) -> dict:
     FNR = missed arrhythmias / total arrhythmias  [target < 12 %]
     FPR = false alarms / total normal recordings   [target < 8 %]
     """
-    arrhythmia_mask = y_true != 0
-    normal_mask     = y_true == 0
-
     # False negatives: arrhythmia predicted as Normal
     fn = int(np.sum((y_true != 0) & (y_pred == 0)))
     tp = int(np.sum((y_true != 0) & (y_pred != 0)))
@@ -324,12 +323,12 @@ def generate_report(y_true: np.ndarray, y_pred: np.ndarray,
 
     # Title
     h1("CLINICAL VALIDATION SUMMARY")
-    lines.append(f"  Device        : Portable ECG Monitor with Arrhythmia Detector")
+    lines.append("  Device        : Portable ECG Monitor with Arrhythmia Detector")
     lines.append("  Algorithm     : Pan-Tompkins + hybrid (Phase 2 rules -> Random Forest)")
     lines.append("                  ML owns Normal/AFib/PVC; rules own Bradycardia/Tachycardia")
     lines.append(f"  Report date   : {now}")
-    lines.append(f"  Intended use  : Research/education screening prototype (adults)")
-    lines.append(f"  Regulatory    : NOT FDA cleared -- not a medical device")
+    lines.append("  Intended use  : Research/education screening prototype (adults)")
+    lines.append("  Regulatory    : NOT FDA cleared -- not a medical device")
 
     # 1. Per-class performance
     h2("1. PER-CLASS PERFORMANCE (5-fold record-level cross-validation, out-of-fold)")
@@ -537,7 +536,7 @@ def run_phase5():
         print("  Run Phase 3 first:  python ecg_phase3.py")
         return
 
-    print(f"\n[1] Loading model and dataset ...")
+    print("\n[1] Loading model and dataset ...")
     model = joblib.load(MODEL_PATH)
     data  = np.load(DATASET_PATH)
     X, y  = data["X"], data["y"]

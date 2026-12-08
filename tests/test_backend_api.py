@@ -8,10 +8,9 @@ predict_combined call is monkeypatched so these stay fast and data-free.
 import io
 import json
 
+import app as backend_app
 import numpy as np
 import pytest
-
-import app as backend_app
 
 
 @pytest.fixture

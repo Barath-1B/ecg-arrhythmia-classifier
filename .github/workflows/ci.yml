@@ -41,10 +41,8 @@ jobs:
         with:
           node-version: "20"
 
-      # package-lock.json is gitignored in this repo, so `npm ci` (which requires
-      # a committed lockfile) can't be used — install from package.json instead.
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build
         run: npm run build

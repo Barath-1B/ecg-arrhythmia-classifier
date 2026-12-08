@@ -1,4 +1,4 @@
-from ecg_analyzer import _canonical_diagnosis, CLASSES
+from ecg_analyzer import CLASSES, _canonical_diagnosis
 
 
 def test_rule_names_map_to_canonical_classes():

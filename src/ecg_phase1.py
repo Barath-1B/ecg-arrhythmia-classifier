@@ -14,13 +14,14 @@ References:
 """
 
 import os
-import sys
 import warnings
-import numpy as np
+
 import matplotlib
+import numpy as np
+
 matplotlib.use("Agg")   # headless backend - saves to file instead of pop-up
-import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
+import matplotlib.pyplot as plt
 import wfdb
 from scipy.signal import butter, filtfilt, find_peaks
 

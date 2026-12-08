@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 import ecg_phase1
-from ecg_phase1 import detect_r_peaks, extract_features, FEATURE_KEYS, FS
+from ecg_phase1 import FEATURE_KEYS, FS, detect_r_peaks, extract_features
 
 
 # --------------------------------------------------------------------------

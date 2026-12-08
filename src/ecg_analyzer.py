@@ -33,12 +33,13 @@ Error codes in JSON
   "Result inconclusive"  (ML confidence < 0.60)
 """
 
+import argparse
+import datetime
+import json
 import os
 import sys
-import json
-import argparse
 import warnings
-import datetime
+
 import numpy as np
 
 warnings.filterwarnings("ignore")
@@ -57,8 +58,13 @@ ROOT  = os.path.dirname(_HERE)
 sys.path.insert(0, _HERE)
 
 from ecg_phase1 import (
-    FS as DEFAULT_FS, FEATURE_KEYS, detect_r_peaks, extract_features,
+    FEATURE_KEYS,
     _bandpass_filter,
+    detect_r_peaks,
+    extract_features,
+)
+from ecg_phase1 import (
+    FS as DEFAULT_FS,
 )
 from ecg_phase2 import classify_ecg
 
@@ -412,18 +418,18 @@ def _write_and_print(report: dict, args) -> None:
         print(f"      Method       : {report['method']}")
         print(f"      Recommendation: {report['recommendation']}")
         if report["warnings"]:
-            print(f"  Warnings:")
+            print("  Warnings:")
             for w in report["warnings"]:
                 print(f"    [!] {w}")
         m = report.get("metrics", {})
-        print(f"\n  Key metrics:")
+        print("\n  Key metrics:")
         print(f"    HR      : {m.get('hr_mean'):.1f} bpm" if m.get("hr_mean") else "    HR      : N/A")
         print(f"    RR CV   : {m.get('rr_cv'):.3f}" if m.get("rr_cv") is not None else "    RR CV   : N/A")
         print(f"    SDNN    : {m.get('sdnn'):.1f} ms" if m.get("sdnn") is not None else "    SDNN    : N/A")
         print(f"    QRS dur : {m.get('qrs_dur_mean'):.1f} ms" if m.get("qrs_dur_mean") is not None else "    QRS dur : N/A")
         print(f"    R-peaks : {m.get('r_peaks_detected')}")
         if report["ml_probabilities"]:
-            print(f"\n  ML class probabilities:")
+            print("\n  ML class probabilities:")
             for cls, p in report["ml_probabilities"].items():
                 bar = "#" * int(p * 20)
                 print(f"    {cls:<16} {p:.3f}  {bar}")
