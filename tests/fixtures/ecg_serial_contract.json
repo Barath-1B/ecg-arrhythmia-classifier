@@ -103,6 +103,14 @@
     {
       "line": "# ecg-uno fs=250 adc_max=1023",
       "type": "corrupt"
+    },
+    {
+      "line": "0512",
+      "type": "corrupt"
+    },
+    {
+      "line": "00",
+      "type": "corrupt"
     }
   ],
   "clip_limits": [
