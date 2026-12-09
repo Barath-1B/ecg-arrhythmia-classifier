@@ -119,11 +119,16 @@ anyone.
 
 > **Status and limits**
 > - The firmware and recorders have **not yet been verified on physical hardware**.
-> - **Expect AFib to be missed on this device.** In a software simulation of the AD8232 on MIT-BIH,
->   the number of 30-second windows called AFib fell from 259 to 100, and 84.3% of all 2,880 windows
->   kept the same diagnosis. The model was trained on signals without the AD8232's filtering. This
->   measures agreement, not accuracy: see `outputs/reports/ecg_ad8232_simulation.json`
->   (regenerate with `python src/ecg_afe_check.py`).
+> - **AFib detection on this device is simulated, not measured.** The model is now trained on every
+>   MIT-BIH window twice: as recorded, and after a software model of the AD8232 + UNO chain
+>   (`src/ecg_ad8232.py`). In record-level cross-validation on the simulated signals, AFib
+>   sensitivity rose from **31.5% to 68.9%** (forced best guess) and from 16.4% to 58.7% as shipped,
+>   close to the 69.8% on the original signals. See `outputs/reports/ecg_ad8232_eval.json`
+>   (regenerate with `python src/ecg_ad8232_eval.py`). In the agreement check, the number of
+>   30-second windows called AFib is now 262 on simulated signals against 263 on the originals
+>   (before: 100 against 259), and 91.9% of all 2,880 windows keep the same diagnosis (before:
+>   84.3%; `outputs/reports/ecg_ad8232_simulation.json`, `python src/ecg_afe_check.py`). The
+>   simulation has no electrode noise, motion or mains interference.
 > - **ST-elevation and "Possible MI" warnings from this device are unreliable in both directions.**
 >   Its filter distorts the ST segment. No warning does not rule out a heart attack.
 
@@ -142,34 +147,34 @@ The classifier is split by design: the **ML model owns Normal / AFib / PVC** (al
 multi-record); the **deterministic rules own Bradycardia / Tachycardia** (rate-defined). See
 [Methodology](#methodology-why-this-approach) for why.
 
-**The tool answers "INCONCLUSIVE" when it is unsure, on 11.8% of these windows.** The first table
+**The tool answers "INCONCLUSIVE" when it is unsure, on 14.7% of these windows.** The first table
 shows its real output, with INCONCLUSIVE counted as not detected. The tables after it force a best
 guess on every window, so that all of them can be scored.
 
 | | As shipped | Forced best guess |
 |---|---|---|
-| Accuracy | **75.8%** (86.0% of windows given one of the five labels) | 81.6% |
-| AFib sensitivity | **61.0%** | 70.8% |
-| PVC sensitivity | **43.6%** | 60.6% |
-| Arrhythmia read as Normal (target < 12%) | **21.3% — FAIL** | 29.4% — FAIL |
-| Normal flagged as arrhythmia (target < 8%) | **6.1% — met** | 9.2% — FAIL |
+| Accuracy | **74.4%** (87.3% of windows given one of the five labels) | 80.6% |
+| AFib sensitivity | **60.0%** | 69.8% |
+| PVC sensitivity | **45.0%** | 61.8% |
+| Arrhythmia read as Normal (target < 12%) | **13.9% — FAIL** | 25.1% — FAIL |
+| Normal flagged as arrhythmia (target < 8%) | **6.8% — met** | 10.8% — FAIL |
 
 Forced best guess, in detail:
 
 | Metric | Score | Target |
 |--------|-------|--------|
-| Overall accuracy (hybrid, 5 classes) | **81.6%** | — |
-| Macro sensitivity (5 classes) | **44.5%** | ≥ 85% — not met |
-| Macro specificity (5 classes) | **91.8%** | ≥ 90% — met |
-| **ML sub-model ROC-AUC** (Normal/AFib/PVC) | **0.933** | ≥ 0.90 — **met** |
+| Overall accuracy (hybrid, 5 classes) | **80.6%** | — |
+| Macro sensitivity (5 classes) | **44.2%** | ≥ 85% — not met |
+| Macro specificity (5 classes) | **92.2%** | ≥ 90% — met |
+| **ML sub-model ROC-AUC** (Normal/AFib/PVC) | **0.935** | ≥ 0.90 — **met** |
 
 Per-class results (bootstrap 95% CI on out-of-fold predictions):
 
 | Class | Owner | Sensitivity | Specificity | Precision | F1 | Support |
 |-------|-------|-------------|-------------|-----------|-----|---------|
-| Normal | ML | 90.8% (89.8–91.8%) | 70.6% (68.1–72.8%) | 88.5% | 0.896 | 3,526 |
-| AFib | ML | 70.8% (66.5–75.1%) | 98.8% (98.5–99.1%) | 86.9% | 0.781 | 487 |
-| PVC | ML | 60.6% (57.3–63.8%) | 91.8% (91.0–92.6%) | 59.2% | 0.599 | 809 |
+| Normal | ML | 89.2% (88.2–90.3%) | 74.9% (72.7–77.1%) | 89.8% | 0.895 | 3,526 |
+| AFib | ML | 69.8% (65.7–74.1%) | 97.0% (96.5–97.5%) | 71.4% | 0.706 | 487 |
+| PVC | ML | 61.8% (58.4–65.2%) | 91.1% (90.2–92.0%) | 57.6% | 0.596 | 809 |
 | Bradycardia | rules | 0.0% | 97.9% (97.5–98.3%) | 0.0% | 0.000 | 119 |
 | Tachycardia | rules | 0.0% | 100.0% | 0.0% | 0.000 | 5 |
 
@@ -180,7 +185,7 @@ Per-class results (bootstrap 95% CI on out-of-fold predictions):
 > - **They are slightly optimistic.** The P-wave threshold and the model settings were chosen using
 >   records that are also scored here. The confidence intervals are too narrow, because they
 >   resample overlapping windows rather than patients.
-> - **PVC in 30-second windows stays hard**: 35% of PVC windows are read as Normal.
+> - **PVC in 30-second windows stays hard**: 29% of PVC windows are read as Normal.
 > - **Bradycardia and Tachycardia are at zero.** In MIT-BIH they come from a *single* record (232,
 >   ~59 bpm, above the `HR < 50` rule) and *three* records / 5 windows. That is too little to learn
 >   from under record-grouped CV, so they are handed to the rate rules, which do not fire on these
@@ -188,15 +193,19 @@ Per-class results (bootstrap 95% CI on out-of-fold predictions):
 > - **Macro sensitivity is low** largely because it averages in those two zeros.
 
 **Safety checks (arrhythmia vs Normal), forced best guess:**
-- False-negative rate (arrhythmia read as Normal): **29.4%** (418/1420) — target < 12% — **FAIL**
-- False-positive rate (Normal flagged): **9.2%** (323/3526) — target < 8% — **FAIL**
+- False-negative rate (arrhythmia read as Normal): **25.1%** (356/1420) — target < 12% — **FAIL**
+- False-positive rate (Normal flagged): **10.8%** (380/3526) — target < 8% — **FAIL**
 - Overall safety gate: **FAIL**
 
-> **What changed in the latest retrain.** The P-wave feature used to depend on the recording's
-> voltage offset; it is now measured from each beat's own baseline. Hyperparameter search is now
-> grouped by record. Compared with the previous model on forced best guesses, AFib sensitivity rose from 57.9% to 70.8% and
-> the false-negative rate fell from 36.1% to 29.4%, but the false-positive rate rose from 8.3% to
-> 9.2%.
+> **What changed in the latest retrain.** Each training window is now also passed through the
+> simulated AD8232 + UNO chain and added as a second copy with the same label, so the model learns
+> what AFib looks like after the device's 0.5–40 Hz filter. Both copies of a window stay in the same
+> fold. The figures above still score the original MIT-BIH signals only. On them, compared with the
+> previous model on forced best guesses, the false-negative rate fell from 29.4% to 25.1% and AFib
+> sensitivity is about the same (70.8% to 69.8%), but **AFib precision fell from 86.9% to 71.4%**
+> and the false-positive rate rose from 9.2% to 10.8%: the tool now calls AFib more often, also
+> when it is wrong. That is the price of catching AFib on the device; see
+> [Hardware](#hardware-ad8232--arduino-uno).
 
 ---
 
@@ -242,7 +251,7 @@ Random Forest was chosen for three reasons:
 
 | Idea | Benefit |
 |------|---------|
-| **Train on AD8232-like filtered signals** | Close the AFib gap between MIT-BIH and the real device |
+| **Validate on real AD8232 recordings** | Confirm the simulated AFib gain (see `ecg_ad8232_eval.json`) holds with electrode noise and motion |
 | **Add PhysioNet/CinC 2017 data** (single-lead handheld recordings) | More AFib patients, closer to this device |
 | **Wireless recording (ESP32)** | Remove the USB cable, and the laptop, from the person |
 | **12-lead ECG support** | Enable ST-segment, axis deviation, and bundle branch block detection |
@@ -269,6 +278,8 @@ ecg-arrhythmia-classifier/
 │   ├── ecg_phase3.py               # Random Forest training & validation
 │   ├── ecg_phase5_validation.py    # Bootstrap validation report
 │   ├── ecg_recorder.py             # Record from the UNO to CSV
+│   ├── ecg_ad8232.py               # software model of the AD8232 + UNO chain
+│   ├── ecg_ad8232_eval.py          # AFib before/after augmentation, on simulated signals
 │   ├── ecg_afe_check.py            # AD8232 simulation check
 │   └── ecg_analyzer.py             # Production CLI (Phases 1-3 combined)
 ├── backend/

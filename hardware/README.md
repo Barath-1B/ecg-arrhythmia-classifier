@@ -105,12 +105,14 @@ Readings are converted with `mV = adc * vref_mv / 1023 / gain`, and then the med
 - **ST-elevation and "Possible MI" results are unreliable in both directions.** The filtering
   typical of these boards removes slow signals below about 0.5 Hz, which distorts the ST segment.
   A warning may be false, and **no warning does not rule out a heart attack.**
-- **Expect AFib to be missed.** In a software simulation of the AD8232, the number of recordings
-  called AFib fell by more than half (see `outputs/reports/ecg_ad8232_simulation.json`). A "Normal"
-  result from this device does not rule out AFib.
+- **AFib may be missed.** The model is trained on MIT-BIH signals passed through a software model of
+  this board's filter. In that simulation it finds about 69% of 30-second AFib windows (see
+  `outputs/reports/ecg_ad8232_eval.json`), but this has not been measured on real recordings from the
+  device. A "Normal" result from this device does not rule out AFib.
 - One lead only, with 10-bit readings (about 4.4 uV per step at the default settings).
 - Data lost on the USB link itself is not always detected, because samples are not numbered.
-- The classifier was trained on MIT-BIH recordings, not on recordings from this device.
+- The classifier was trained on MIT-BIH recordings and simulated copies of them, not on recordings
+  from this device.
 
 ## Serial format
 
