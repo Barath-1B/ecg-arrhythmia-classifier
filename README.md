@@ -300,15 +300,16 @@ ecg-arrhythmia-classifier/
 ├── samples/
 │   └── mitbih_100_30s.csv          # 30 s example recording
 ├── src/
+│   ├── ecg_config.py               # Shared paths (data, model, outputs) and class labels
 │   ├── ecg_phase1.py               # Data loading, Pan-Tompkins, feature extraction
 │   ├── ecg_phase2.py               # Clinical decision-rule classifier
 │   ├── ecg_phase3.py               # Random Forest training & validation
-│   ├── ecg_phase5_validation.py    # Bootstrap validation report
+│   ├── ecg_phase5_validation.py    # Nested patient-level CV + patient-bootstrap report
 │   ├── ecg_recorder.py             # Record from the UNO to CSV
 │   ├── ecg_ad8232.py               # software model of the AD8232 + UNO chain
 │   ├── ecg_ad8232_eval.py          # AFib before/after augmentation, on simulated signals
 │   ├── ecg_afe_check.py            # AD8232 simulation check
-│   └── ecg_analyzer.py             # Production CLI (Phases 1-3 combined)
+│   └── ecg_analyzer.py             # Production CLI ("Phase 4": Phases 1-3 combined)
 ├── backend/
 │   ├── app.py                      # Flask REST API
 │   ├── config.py                   # Constants (sampling rate, model path, etc.)
@@ -331,15 +332,19 @@ ecg-arrhythmia-classifier/
 │   ├── test_signal_processing.py   # R-peak detection, entropy
 │   ├── test_signal_quality.py      # Signal-quality gating and loading
 │   ├── test_recorder.py            # Serial recorder
+│   ├── test_patient_level_eval.py  # Patient mapping, cluster bootstrap, fold disjointness
+│   ├── test_validation_scoring.py  # As-shipped (INCONCLUSIVE) scoring
+│   ├── test_ad8232_augmentation.py # AD8232 training-data augmentation
+│   ├── test_config.py              # Shared paths/labels stay in one place
 │   ├── fixtures/                   # Serial format shared by the Python and browser tests
 │   └── test_backend_api.py         # Flask endpoints
 ├── models/
-│   └── ecg_model.joblib            # Trained Random Forest (~2 MB, 3-class, included)
+│   └── ecg_model.joblib            # Trained Random Forest (~2.5 MB, 3-class, included)
 ├── outputs/
-│   ├── plots/                      # Example: confusion matrix, ROC curves, feature importance
-│   └── reports/                    # Example: metrics JSON, clinical validation report
+│   ├── plots/                      # Confusion matrix, ROC curves, feature importance, CIs
+│   └── reports/                    # Validation report, metrics JSON, AD8232 reports
 ├── .github/workflows/ci.yml        # CI: ruff + pytest + frontend tests and build
-├── run_all.py                      # Master runner (Phases 1 → 2 → 3 → 5)
+├── run_all.py                      # Master runner (Phases 1 → 2 → 3 → 5, optional AD8232)
 ├── conftest.py                     # Pytest bootstrap
 ├── pyproject.toml                  # Pytest + ruff config (puts src/ and backend/ on the path)
 ├── requirements.txt                # All Python dependencies
@@ -393,9 +398,16 @@ Or download manually from [PhysioNet](https://physionet.org/content/mitdb/1.0.0/
 python run_all.py
 # or faster, reusing the cached dataset:
 python run_all.py --skip-build
+# also regenerate the AD8232 simulation reports:
+python run_all.py --with-ad8232
 ```
 
-This runs all 4 phases and saves a new `models/ecg_model.joblib`.
+This runs Phases 1, 2, 3 and 5 and saves a new `models/ecg_model.joblib`.
+
+**Retraining rule:** the model and everything under `outputs/` are generated files. A pull request
+that changes training should commit code only; after it merges, retrain once on `master` with
+`python run_all.py --with-ad8232` and commit the regenerated model, plots, reports and README
+numbers together. This keeps parallel pull requests from conflicting on the same binary files.
 
 ### 5. Analyze an ECG
 

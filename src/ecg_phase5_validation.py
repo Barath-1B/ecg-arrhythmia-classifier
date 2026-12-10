@@ -22,7 +22,6 @@ Requires:  ecg_model.joblib  (trained RF)
 import datetime
 import json
 import os
-import sys
 import warnings
 
 import matplotlib
@@ -36,18 +35,13 @@ from sklearn.preprocessing import label_binarize
 
 warnings.filterwarnings("ignore")
 
-_HERE        = os.path.dirname(os.path.abspath(__file__))
-ROOT         = os.path.dirname(_HERE)
-sys.path.insert(0, _HERE)
-
 # Reuse the exact deployed decision logic rather than re-deriving it here.
 from ecg_analyzer import CONFIDENCE_THRESHOLD, _canonical_diagnosis
+from ecg_config import CLASSES, DATASET_PATH, N_CLASSES, PLOTS_DIR, REPORTS_DIR
 from ecg_phase1 import FEATURE_KEYS
 from ecg_phase2 import classify_ecg
 from ecg_phase3 import ML_CLASSES, VARIANT_ORIGINAL, record_to_patient, train_model
 
-CLASSES      = ["Normal", "AFib", "PVC", "Bradycardia", "Tachycardia"]
-N_CLASSES    = len(CLASSES)
 # Classes the ML sub-model predicts (Normal/AFib/PVC). Bradycardia/Tachycardia
 # are rule-owned (see ecg_phase3.ML_CLASSES).
 RATE_CLASSES = tuple(c for c in range(N_CLASSES) if c not in ML_CLASSES)  # (3, 4)
@@ -59,10 +53,6 @@ OPTIMISM_NOTES = [
     "Slightly optimistic: the P-wave baseline and threshold were chosen on MIT-BIH itself",
 ]
 
-PLOTS_DIR    = os.path.join(ROOT, "outputs", "plots")
-REPORTS_DIR  = os.path.join(ROOT, "outputs", "reports")
-MODEL_PATH   = os.path.join(ROOT, "models",  "ecg_model.joblib")
-DATASET_PATH = os.path.join(ROOT, "data",    "ecg_dataset_cache.npz")
 REPORT_PATH  = os.path.join(REPORTS_DIR, "ecg_clinical_validation_report.txt")
 REPORT_JSON  = os.path.join(REPORTS_DIR, "ecg_clinical_validation_report.json")
 

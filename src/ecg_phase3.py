@@ -24,7 +24,6 @@ Targets (set by this project, not a regulatory standard)
 
 import json
 import os
-import sys
 import time
 import warnings
 
@@ -51,20 +50,17 @@ from sklearn.preprocessing import label_binarize
 
 warnings.filterwarnings("ignore")
 
-# ---------------------------------------------------------------------------
-# Paths
-# ---------------------------------------------------------------------------
-_HERE       = os.path.dirname(os.path.abspath(__file__))
-ROOT        = os.path.dirname(_HERE)
-DB_PATH     = os.path.join(ROOT, "data", "mit-bih-arrhythmia-database-1.0.0",
-                            "mit-bih-arrhythmia-database-1.0.0")
-MODEL_PATH  = os.path.join(ROOT, "models", "ecg_model.joblib")
-PLOTS_DIR   = os.path.join(ROOT, "outputs", "plots")
-REPORTS_DIR = os.path.join(ROOT, "outputs", "reports")
-
-# Add src/ to path so we can import Phase 1/2 helpers
-sys.path.insert(0, _HERE)
 from ecg_ad8232 import SETTLE_S, adc_to_mv, simulate_adc
+from ecg_config import (
+    CLASSES,
+    DATA_DIR,
+    DB_PATH,
+    MODEL_PATH,
+    MODELS_DIR,
+    N_CLASSES,
+    PLOTS_DIR,
+    REPORTS_DIR,
+)
 from ecg_phase1 import (
     FEATURE_KEYS,
     FS,
@@ -77,8 +73,6 @@ from ecg_phase2 import classify_ecg
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
-CLASSES      = ["Normal", "AFib", "PVC", "Bradycardia", "Tachycardia"]
-N_CLASSES    = len(CLASSES)
 # Classes the Random Forest is trained to predict. Bradycardia (class 3) and
 # Tachycardia (class 4) are rate-defined and, in MIT-BIH, come from a single
 # record (232) and 3 records / 5 windows respectively — unlearnable under
@@ -650,13 +644,13 @@ def run_phase3(skip_build: bool = False,
     """
     os.makedirs(PLOTS_DIR,   exist_ok=True)
     os.makedirs(REPORTS_DIR, exist_ok=True)
-    os.makedirs(os.path.join(ROOT, "models"), exist_ok=True)
+    os.makedirs(MODELS_DIR, exist_ok=True)
 
     print("\n" + "="*65)
     print("  PHASE 3 -- Random Forest Training & Validation")
     print("="*65)
 
-    cache_path = os.path.join(ROOT, "data", dataset_cache)
+    cache_path = os.path.join(DATA_DIR, dataset_cache)
 
     # ---- Step 1: dataset ------------------------------------------------
     if skip_build and os.path.isfile(cache_path):
