@@ -46,7 +46,7 @@ sys.path.insert(0, _HERE)
 from ecg_analyzer import CONFIDENCE_THRESHOLD, _canonical_diagnosis
 from ecg_phase1 import FEATURE_KEYS
 from ecg_phase2 import classify_ecg
-from ecg_phase3 import ML_CLASSES
+from ecg_phase3 import ML_CLASSES, VARIANT_ORIGINAL
 
 CLASSES      = ["Normal", "AFib", "PVC", "Bradycardia", "Tachycardia"]
 N_CLASSES    = len(CLASSES)
@@ -587,6 +587,8 @@ def run_phase5():
         print("  Rebuild it:  python run_all.py --phase 3   (without --skip-build)")
         return
     record_ids = data["record_ids"]
+    variants   = (data["variants"] if "variants" in data.files
+                  else np.full(len(y), VARIANT_ORIGINAL))
     print(f"  X shape: {X.shape}  |  Classes: {np.unique(y, return_counts=True)}")
 
     # ---- Leakage-free evaluation of the HYBRID pipeline -----------------
@@ -609,7 +611,12 @@ def run_phase5():
         clf = clone(model).fit(X[tr][ml], y[tr][ml])
         y_pred[te], y_proba[te], shipped[te] = hybrid_predict(X[te], clf)
         print(f"    fold {fold}: train={int(ml.sum())} (ml) / {len(tr)}  test={len(te)}")
-    print(f"  Out-of-fold predictions: {len(y_true)} samples")
+    # Folds train on every row (original + AD8232-simulated copies, as the
+    # deployed model does) but this report scores the original signals only.
+    # The AD8232 copies are scored in outputs/reports/ecg_ad8232_eval.json.
+    orig = variants == VARIANT_ORIGINAL
+    y_true, y_pred, y_proba, shipped = y_true[orig], y_pred[orig], y_proba[orig], shipped[orig]
+    print(f"  Out-of-fold predictions: {len(y_true)} samples (original signals)")
 
     # ---- Confusion matrix -----------------------------------------------
     cm = confusion_matrix(y_true, y_pred, labels=list(range(N_CLASSES)))
