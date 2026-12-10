@@ -53,10 +53,7 @@ if hasattr(sys.stdout, "reconfigure"):
     except (ValueError, OSError):
         pass  # ponytail: best-effort console tweak, not a data path
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT  = os.path.dirname(_HERE)
-sys.path.insert(0, _HERE)
-
+from ecg_config import CLASSES, MODEL_PATH
 from ecg_phase1 import (
     FEATURE_KEYS,
     _bandpass_filter,
@@ -67,8 +64,6 @@ from ecg_phase1 import (
     FS as DEFAULT_FS,
 )
 from ecg_phase2 import classify_ecg
-
-CLASSES = ["Normal", "AFib", "PVC", "Bradycardia", "Tachycardia"]
 
 # Phase 2 (rules) emits verbose clinical names; the model, ml_probabilities,
 # API contract and frontend all use the 5 canonical class labels. Normalise the
@@ -333,7 +328,7 @@ def main(argv=None):
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("ecg_file", help="Path to raw ECG CSV (single column, mV)")
-    parser.add_argument("--model",      default=os.path.join(ROOT, "models", "ecg_model.joblib"),
+    parser.add_argument("--model",      default=MODEL_PATH,
                         help="Trained RF model (default: ecg_model.joblib)")
     parser.add_argument("--patient-id", default="UNKNOWN",
                         help="Patient identifier")

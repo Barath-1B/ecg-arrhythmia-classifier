@@ -27,12 +27,7 @@ from scipy.signal import butter, filtfilt, find_peaks
 
 warnings.filterwarnings("ignore")
 
-# Path to the local MIT-BIH database
-_HERE     = os.path.dirname(os.path.abspath(__file__))
-ROOT      = os.path.dirname(_HERE)
-DB_PATH   = os.path.join(ROOT, "data", "mit-bih-arrhythmia-database-1.0.0",
-                          "mit-bih-arrhythmia-database-1.0.0")
-PLOTS_DIR = os.path.join(ROOT, "outputs", "plots")
+from ecg_config import DB_PATH, PLOTS_DIR
 
 # Sampling rate of the MIT-BIH database (fixed at 360 Hz)
 FS = 360   # Hz

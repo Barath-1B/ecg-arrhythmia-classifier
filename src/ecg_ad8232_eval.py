@@ -23,27 +23,17 @@ Run after Phase 3 (needs the dataset cache with AD8232 rows):
 
 import json
 import os
-import sys
 
 import joblib
 import numpy as np
 from sklearn.base import clone
 from sklearn.model_selection import StratifiedGroupKFold
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT  = os.path.dirname(_HERE)
-sys.path.insert(0, _HERE)
-
+from ecg_config import CLASSES, DATASET_PATH, MODEL_PATH, REPORTS_DIR
 from ecg_phase3 import ML_CLASSES, VARIANT_AD8232, VARIANT_ORIGINAL
-from ecg_phase5_validation import (
-    CLASSES,
-    DATASET_PATH,
-    INCONCLUSIVE,
-    MODEL_PATH,
-    hybrid_predict,
-)
+from ecg_phase5_validation import INCONCLUSIVE, hybrid_predict
 
-REPORT_PATH = os.path.join(ROOT, "outputs", "reports", "ecg_ad8232_eval.json")
+REPORT_PATH = os.path.join(REPORTS_DIR, "ecg_ad8232_eval.json")
 SEEDS       = (42, 43, 44, 45, 46)   # fold shuffles; 42 is the headline
 AFIB        = CLASSES.index("AFib")
 NORMAL      = CLASSES.index("Normal")
@@ -137,10 +127,14 @@ def run_eval() -> dict:
     }
 
 
-if __name__ == "__main__":
+def main() -> None:
     result = run_eval()
     os.makedirs(os.path.dirname(REPORT_PATH), exist_ok=True)
     with open(REPORT_PATH, "w") as f:
         json.dump(result, f, indent=2)
     print(json.dumps(result, indent=2))
     print(f"  Saved -> {REPORT_PATH}")
+
+
+if __name__ == "__main__":
+    main()

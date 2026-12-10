@@ -16,15 +16,10 @@ trained on these same records.
 
 import json
 import os
-import sys
 from collections import Counter
 
 import joblib
 import numpy as np
-
-_HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT  = os.path.dirname(_HERE)
-sys.path.insert(0, _HERE)
 
 from ecg_ad8232 import (
     ADC_VREF,
@@ -39,10 +34,11 @@ from ecg_ad8232 import (
     simulate_adc,
 )
 from ecg_analyzer import predict_combined
+from ecg_config import MODEL_PATH, REPORTS_DIR
 from ecg_phase1 import FS, load_mitbih_record
-from ecg_phase3 import ALL_RECORDS, MODEL_PATH
+from ecg_phase3 import ALL_RECORDS
 
-REPORT_PATH = os.path.join(ROOT, "outputs", "reports", "ecg_ad8232_simulation.json")
+REPORT_PATH = os.path.join(REPORTS_DIR, "ecg_ad8232_simulation.json")
 WINDOW_S    = 30
 
 
@@ -109,9 +105,14 @@ def run_check() -> dict:
     }
 
 
-if __name__ == "__main__":
+def main() -> None:
     result = run_check()
+    os.makedirs(os.path.dirname(REPORT_PATH), exist_ok=True)
     with open(REPORT_PATH, "w") as f:
         json.dump(result, f, indent=2)
     print(json.dumps(result, indent=2))
     print(f"  Saved -> {REPORT_PATH}")
+
+
+if __name__ == "__main__":
+    main()

@@ -48,6 +48,7 @@ from config import (
 )
 
 from ecg_analyzer import check_signal_quality, predict_combined
+from ecg_config import MODELS_DIR
 
 # ---------------------------------------------------------------------------
 # App setup
@@ -57,7 +58,7 @@ CORS(app, origins=CORS_ORIGINS)
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16 MB max upload size
 
 # Load the trained model once at startup
-MODEL_PATH = os.path.join(_ROOT, "models", MODEL_FILENAME)
+MODEL_PATH = os.path.join(MODELS_DIR, MODEL_FILENAME)
 _model = None
 try:
     import joblib
