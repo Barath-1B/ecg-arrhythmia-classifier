@@ -10,9 +10,9 @@ import numpy as np
 import pytest
 
 from ecg_phase2 import (
-    classify_ecg,
-    SYNTHETIC_CASES,
     EXPECTED_DIAGNOSES,
+    SYNTHETIC_CASES,
+    classify_ecg,
 )
 
 

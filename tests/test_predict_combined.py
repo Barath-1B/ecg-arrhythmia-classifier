@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 import ecg_analyzer
-from ecg_analyzer import predict_combined, CONFIDENCE_THRESHOLD, CLASSES
+from ecg_analyzer import CLASSES, CONFIDENCE_THRESHOLD, predict_combined
 from ecg_phase1 import FEATURE_KEYS
 
 

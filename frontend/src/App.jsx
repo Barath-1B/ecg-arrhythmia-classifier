@@ -3,6 +3,7 @@ import { Routes, Route } from 'react-router-dom'
 import Header from './components/Header'
 import AnalysisPage from './pages/AnalysisPage'
 import DashboardPage from './pages/DashboardPage'
+import LivePage from './pages/LivePage'
 
 export default function App() {
   return (
@@ -11,6 +12,7 @@ export default function App() {
       <main className="main-content">
         <Routes>
           <Route path="/" element={<AnalysisPage />} />
+          <Route path="/live" element={<LivePage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
         </Routes>
       </main>

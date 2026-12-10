@@ -14,7 +14,7 @@ Class labels
   3  Bradycardia
   4  Sinus Tachycardia
 
-Targets (from FDA 510(k) requirements)
+Targets (set by this project, not a regulatory standard)
 ---------------------------------------
   Accuracy   >= 85 %
   Sensitivity >= 85 %  (macro-averaged recall)
@@ -22,26 +22,32 @@ Targets (from FDA 510(k) requirements)
   ROC-AUC    >= 0.90
 """
 
+import json
 import os
 import sys
-import warnings
-import json
 import time
-import numpy as np
+import warnings
+
 import matplotlib
+import numpy as np
+
 matplotlib.use("Agg")
+import joblib
 import matplotlib.pyplot as plt
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.model_selection import (
-    StratifiedGroupKFold, GroupShuffleSplit, GridSearchCV
-)
 from sklearn.base import clone
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
-    confusion_matrix, classification_report,
-    roc_auc_score, roc_curve, accuracy_score
+    accuracy_score,
+    confusion_matrix,
+    roc_auc_score,
+    roc_curve,
+)
+from sklearn.model_selection import (
+    GridSearchCV,
+    GroupShuffleSplit,
+    StratifiedGroupKFold,
 )
 from sklearn.preprocessing import label_binarize
-import joblib
 
 warnings.filterwarnings("ignore")
 
@@ -58,9 +64,13 @@ REPORTS_DIR = os.path.join(ROOT, "outputs", "reports")
 
 # Add src/ to path so we can import Phase 1/2 helpers
 sys.path.insert(0, _HERE)
+from ecg_ad8232 import SETTLE_S, adc_to_mv, simulate_adc
 from ecg_phase1 import (
-    FS, FEATURE_KEYS, load_mitbih_record, detect_r_peaks, extract_features,
+    FEATURE_KEYS,
+    FS,
     _mlii_channel,
+    detect_r_peaks,
+    extract_features,
 )
 from ecg_phase2 import classify_ecg
 
@@ -80,6 +90,15 @@ ML_CLASSES   = (0, 1, 2)   # Normal, AFib, PVC
 WINDOW_S     = 30.0   # seconds per feature window
 STEP_S       = 15.0   # stride (50 % overlap -> more samples)
 RANDOM_STATE = 42
+
+# Row variants in the dataset. Every labelled window is kept twice: as recorded
+# in MIT-BIH, and after the software AD8232 + UNO chain (ecg_ad8232.py). The
+# AD8232's 0.5-40 Hz band-pass shifts P-wave and ST features enough that a model
+# trained only on the original signals misses most AFib on the device. Both
+# copies of a window share its record id, so record-grouped splits never put
+# one copy in train and the other in test.
+VARIANT_ORIGINAL = 0
+VARIANT_AD8232   = 1
 
 # MIT-BIH records available in the local database (48 records: 100–124, 200–234)
 ALL_RECORDS = [
@@ -222,22 +241,42 @@ def _dominant_rhythm(events: list, beat_samples: list):
 # 2. DATASET BUILDER
 # =============================================================================
 
-def build_dataset(verbose: bool = True) -> tuple:
+def _window_features(window: np.ndarray):
+    """Feature row for one window, or None if a critical feature is missing."""
+    try:
+        r_peaks = detect_r_peaks(window, FS)
+        feats   = extract_features(window, r_peaks, FS)
+    except Exception:
+        return None
+    row = [feats.get(k, np.nan) for k in FEATURE_KEYS]
+    if any(np.isnan(v) for v in row):
+        return None
+    return row
+
+
+def build_dataset(verbose: bool = True, ad8232: bool = True) -> tuple:
     """
     Iterate over all MIT-BIH records, extract features from sliding windows,
     and label each window.
+
+    With ``ad8232=True`` each labelled window is also passed through the
+    simulated AD8232 + UNO chain and added as a second row with the same label
+    (augmentation). The chain runs over the whole record, as the device does,
+    and windows inside its start-up transient are not augmented.
 
     Returns
     -------
     X : ndarray, shape (n_samples, 11)
     y : ndarray, shape (n_samples,)
     record_ids : ndarray, shape (n_samples,)  [map to patients with record_to_patient()]
+    variants : ndarray, shape (n_samples,)  VARIANT_ORIGINAL or VARIANT_AD8232
     """
     import wfdb
 
     X_rows      = []
     y_labels    = []
     record_ids  = []
+    variants    = []
 
     for rec_id in ALL_RECORDS:
         rec_path = os.path.join(DB_PATH, str(rec_id))
@@ -269,6 +308,8 @@ def build_dataset(verbose: bool = True) -> tuple:
         if duration < WINDOW_S:
             continue   # recording too short
 
+        adc_full = simulate_adc(sig_full) if ad8232 else None
+
         # Ground-truth rhythm-change events for this record (carried forward).
         rhythm_events = _rhythm_events(ann)
 
@@ -287,49 +328,40 @@ def build_dataset(verbose: bool = True) -> tuple:
             beat_samples = [int(ann.sample[i]) for i in idxs
                             if ann.symbol[i] not in NON_BEAT]
 
-            # Detect R-peaks and extract features
-            try:
-                r_peaks = detect_r_peaks(window, FS)
-                feats   = extract_features(window, r_peaks, FS)
-            except Exception:
-                continue
-
-            # Skip windows with NaN in critical features
-            if any(np.isnan(feats.get(k, np.nan))
-                   for k in ["hr_mean", "rr_cv", "rr_entropy"]):
-                continue
-
             # Label from cardiologist annotations (rhythm + PVC beats)
             dom_rhythm, dom_frac = _dominant_rhythm(rhythm_events, beat_samples)
             label = label_window(w_symbols, dom_rhythm, dom_frac)
             if label is None:
                 continue
 
-            row = [feats.get(k, np.nan) for k in FEATURE_KEYS]
-            # Replace remaining NaN with column medians later; skip NaN rows here
-            if any(np.isnan(v) for v in row):
-                continue
-
-            X_rows.append(row)
-            y_labels.append(label)
-            record_ids.append(rec_id)  # track source record for stratification
+            views = [(VARIANT_ORIGINAL, window)]
+            if ad8232 and start >= SETTLE_S * FS:
+                views.append((VARIANT_AD8232, adc_to_mv(adc_full[start:end])))
+            for variant, signal in views:
+                row = _window_features(signal)
+                if row is None:      # skip rows with any NaN feature
+                    continue
+                X_rows.append(row)
+                y_labels.append(label)
+                record_ids.append(rec_id)  # track source record for stratification
+                variants.append(variant)
 
         if verbose:
-            class_counts = {c: y_labels.count(i)
-                            for i, c in enumerate(CLASSES)}
             print(f"  Record {rec_id:4d}: total windows so far = {len(X_rows)}")
 
     X = np.array(X_rows, dtype=np.float64)
     y = np.array(y_labels, dtype=int)
     record_ids = np.array(record_ids, dtype=int)
+    variants = np.array(variants, dtype=int)
 
     if verbose:
-        print(f"\n  Dataset shape  : {X.shape}")
+        print(f"\n  Dataset shape  : {X.shape}  "
+              f"({int((variants == VARIANT_AD8232).sum())} AD8232-simulated rows)")
         unique, counts = np.unique(y, return_counts=True)
-        for u, c in zip(unique, counts):
+        for u, c in zip(unique, counts, strict=True):
             print(f"    Class {u} ({CLASSES[u]:<15}): {c} samples")
 
-    return X, y, record_ids
+    return X, y, record_ids, variants
 
 
 # =============================================================================
@@ -460,11 +492,11 @@ def evaluate_model(model, X_test: np.ndarray, y_test: np.ndarray,
         roc_auc = float("nan")
 
     # ---- Feature importance ----------------------------------------------
-    importances = dict(zip(FEATURE_KEYS, model.feature_importances_))
+    importances = dict(zip(FEATURE_KEYS, model.feature_importances_, strict=True))
 
     # ---- Print report ----------------------------------------------------
     print(f"\n  {'='*62}")
-    print(f"  EVALUATION REPORT")
+    print("  EVALUATION REPORT")
     print(f"  {'='*62}")
     print(f"  Accuracy    : {acc*100:.2f}%")
     print(f"  Macro sens  : {macro_sens*100:.2f}%")
@@ -479,7 +511,7 @@ def evaluate_model(model, X_test: np.ndarray, y_test: np.ndarray,
               f"{m['specificity']*100:6.1f} {m['precision']*100:6.1f} "
               f"{m['f1']*100:6.1f} {m['support']:8d}")
 
-    print(f"\n  Confusion matrix (rows=true, cols=pred):")
+    print("\n  Confusion matrix (rows=true, cols=pred):")
     header = "  {:>12}".format("") + "".join(
         f"  {c[:6]:>6}" for c in CLASSES
     )
@@ -490,7 +522,7 @@ def evaluate_model(model, X_test: np.ndarray, y_test: np.ndarray,
         )
         print(row_str)
 
-    print(f"\n  Feature importances (top 5):")
+    print("\n  Feature importances (top 5):")
     sorted_fi = sorted(importances.items(), key=lambda x: -x[1])
     for fname, imp in sorted_fi[:5]:
         bar = "=" * int(imp * 40)
@@ -498,7 +530,7 @@ def evaluate_model(model, X_test: np.ndarray, y_test: np.ndarray,
 
     # ---- Performance targets check ---------------------------------------
     print(f"\n  {'='*62}")
-    print(f"  PERFORMANCE TARGETS")
+    print("  PERFORMANCE TARGETS")
     print(f"  {'='*62}")
     _check("Accuracy   >= 85 %", acc * 100,   85.0)
     _check("Macro Sens >= 85 %", macro_sens * 100, 85.0)
@@ -604,10 +636,12 @@ def _plot_feature_importance(importances: dict) -> None:
 # =============================================================================
 
 def run_phase3(skip_build: bool = False,
-               dataset_cache: str = "ecg_dataset_cache.npz") -> None:
+               dataset_cache: str = "ecg_dataset_cache.npz",
+               ad8232: bool = True) -> None:
     """
     Full Phase 3 pipeline:
-      1. Build labelled dataset from MIT-BIH (or load cached)
+      1. Build labelled dataset from MIT-BIH (or load cached), with
+         AD8232-simulated copies of each window unless ad8232=False
       2. Train / Val / Test split  (70 / 15 / 15)
       3. GridSearchCV hyperparameter tuning on train
       4. Evaluate on validation set
@@ -630,14 +664,19 @@ def run_phase3(skip_build: bool = False,
         data = np.load(cache_path)
         X, y = data["X"], data["y"]
         record_ids = data.get("record_ids", None)  # backward compatibility
+        variants = (data["variants"] if "variants" in data.files
+                    else np.full(len(y), VARIANT_ORIGINAL))
+        if not ad8232:
+            keep = variants == VARIANT_ORIGINAL
+            X, y, record_ids, variants = X[keep], y[keep], record_ids[keep], variants[keep]
         print(f"  Loaded X={X.shape}, y={y.shape}")
         unique, counts = np.unique(y, return_counts=True)
-        for u, c in zip(unique, counts):
+        for u, c in zip(unique, counts, strict=True):
             print(f"    Class {u} ({CLASSES[u]:<15}): {c} samples")
     else:
         print("\n[1] Building dataset from MIT-BIH records ...")
-        X, y, record_ids = build_dataset(verbose=True)
-        np.savez(cache_path, X=X, y=y, record_ids=record_ids)
+        X, y, record_ids, variants = build_dataset(verbose=True, ad8232=ad8232)
+        np.savez(cache_path, X=X, y=y, record_ids=record_ids, variants=variants)
         print(f"  Dataset cached -> {cache_path}")
 
     assert len(X) >= 50, (
@@ -651,6 +690,7 @@ def run_phase3(skip_build: bool = False,
     ml_mask = np.isin(y, ML_CLASSES)
     X_ml, y_ml, record_ids_ml = X[ml_mask], y[ml_mask], record_ids[ml_mask]
     patient_ids_ml = record_to_patient(record_ids_ml)
+    variants_ml = variants[ml_mask]
     print(f"\n  ML training set (classes {ML_CLASSES}): {len(X_ml)} / {len(X)} windows "
           f"({int(ml_mask.sum())} kept; {int((~ml_mask).sum())} rate-class windows "
           f"reserved for the rules)")
@@ -667,6 +707,7 @@ def run_phase3(skip_build: bool = False,
     X_trainval, X_test = X_ml[trainval_idx], X_ml[test_idx]
     y_trainval, y_test = y_ml[trainval_idx], y_ml[test_idx]
     patient_ids_trainval = patient_ids_ml[trainval_idx]
+    variants_trainval, variants_test = variants_ml[trainval_idx], variants_ml[test_idx]
 
     # Then split train/val from remaining (15 % of trainval ≈ 17.6% of total)
     val_frac = 0.15 / 0.85
@@ -676,6 +717,13 @@ def run_phase3(skip_build: bool = False,
     X_train, X_val = X_trainval[train_idx], X_trainval[val_idx]
     y_train, y_val = y_trainval[train_idx], y_trainval[val_idx]
     patient_ids_train = patient_ids_trainval[train_idx]
+
+    # Train on both variants; score val/test on the original signals so these
+    # numbers stay comparable with earlier runs. AD8232 scoring: ecg_ad8232_eval.py
+    val_orig  = variants_trainval[val_idx] == VARIANT_ORIGINAL
+    test_orig = variants_test == VARIANT_ORIGINAL
+    X_val, y_val   = X_val[val_orig], y_val[val_orig]
+    X_test, y_test = X_test[test_orig], y_test[test_orig]
 
     print(f"  Train : {len(X_train)} samples")
     print(f"  Val   : {len(X_val)}   samples")
@@ -703,6 +751,7 @@ def run_phase3(skip_build: bool = False,
     deployed = clone(model).fit(X_ml, y_ml)
     joblib.dump(deployed, MODEL_PATH)
     print(f"\n[6] Deployed model refit on full ML dataset ({len(X_ml)} samples, "
+          f"{int((variants_ml == VARIANT_AD8232).sum())} AD8232-simulated, "
           f"classes {ML_CLASSES}) -> {MODEL_PATH}")
 
     # ---- Save metrics JSON ----------------------------------------------
@@ -757,8 +806,8 @@ def run_phase3(skip_build: bool = False,
               f"(predicted: {CLASSES[vt_pred]})")
     else:
         assert rule_result["diagnosis"] != "Normal Sinus Rhythm", (
-            f"SAFETY FAIL: VT features classified as Normal Sinus Rhythm "
-            f"by clinical rules!"
+            "SAFETY FAIL: VT features classified as Normal Sinus Rhythm "
+            "by clinical rules!"
         )
         print(f"  [PASS] VT features caught by clinical rules "
               f"(diagnosis: {rule_result['diagnosis']}) -- ML never consulted")
@@ -774,5 +823,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="ECG Phase 3: Train RF model")
     parser.add_argument("--skip-build", action="store_true",
                         help="Load cached dataset instead of rebuilding")
+    parser.add_argument("--no-ad8232", action="store_true",
+                        help="Train without the AD8232-simulated copies (old behaviour)")
     args = parser.parse_args()
-    run_phase3(skip_build=args.skip_build)
+    run_phase3(skip_build=args.skip_build, ad8232=not args.no_ad8232)

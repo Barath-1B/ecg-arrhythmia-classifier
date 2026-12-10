@@ -1,0 +1,111 @@
+{
+  "_note": "SIMULATION. Record-level 5-fold CV of the deployed decision path (rules first, ML fallback), scored against MIT-BIH annotations. 'ad8232' windows are the same windows passed through the software AD8232 + UNO chain in src/ecg_ad8232.py. 'before' trains the ML on original windows only; 'after' adds the AD8232-simulated copies. Both arms use the same folds and hyperparameters. recall_pct forces a class on every window; *_as_shipped counts INCONCLUSIVE as missed. Windows overlap by 50% and folds are grouped by record, not person.",
+  "seed": 42,
+  "results": {
+    "before": {
+      "original": {
+        "windows": 4946,
+        "afib_windows": 487,
+        "afib_recall_pct": 72.9,
+        "afib_recall_as_shipped_pct": 63.0,
+        "afib_precision_pct": 84.1,
+        "afib_false_alarm_on_normal_pct": 1.0,
+        "inconclusive_on_afib_pct": 19.5,
+        "accuracy_pct": 81.0,
+        "recall_pct": {
+          "Normal": 89.8,
+          "AFib": 72.9,
+          "PVC": 60.3,
+          "Bradycardia": 0.0,
+          "Tachycardia": 0.0
+        }
+      },
+      "ad8232": {
+        "windows": 4903,
+        "afib_windows": 482,
+        "afib_recall_pct": 32.4,
+        "afib_recall_as_shipped_pct": 17.0,
+        "afib_precision_pct": 72.6,
+        "afib_false_alarm_on_normal_pct": 0.7,
+        "inconclusive_on_afib_pct": 63.1,
+        "accuracy_pct": 79.4,
+        "recall_pct": {
+          "Normal": 90.8,
+          "AFib": 32.4,
+          "PVC": 70.6,
+          "Bradycardia": 0.0,
+          "Tachycardia": 0.0
+        }
+      }
+    },
+    "after": {
+      "original": {
+        "windows": 4946,
+        "afib_windows": 487,
+        "afib_recall_pct": 70.0,
+        "afib_recall_as_shipped_pct": 59.3,
+        "afib_precision_pct": 73.3,
+        "afib_false_alarm_on_normal_pct": 1.4,
+        "inconclusive_on_afib_pct": 26.1,
+        "accuracy_pct": 80.7,
+        "recall_pct": {
+          "Normal": 89.4,
+          "AFib": 70.0,
+          "PVC": 61.7,
+          "Bradycardia": 0.0,
+          "Tachycardia": 0.0
+        }
+      },
+      "ad8232": {
+        "windows": 4903,
+        "afib_windows": 482,
+        "afib_recall_pct": 69.1,
+        "afib_recall_as_shipped_pct": 56.4,
+        "afib_precision_pct": 70.1,
+        "afib_false_alarm_on_normal_pct": 1.6,
+        "inconclusive_on_afib_pct": 29.7,
+        "accuracy_pct": 82.4,
+        "recall_pct": {
+          "Normal": 90.1,
+          "AFib": 69.1,
+          "PVC": 69.6,
+          "Bradycardia": 0.0,
+          "Tachycardia": 0.0
+        }
+      }
+    }
+  },
+  "afib_recall_pct_across_seeds": {
+    "before": {
+      "original": {
+        "min": 71.7,
+        "max": 72.9,
+        "mean": 72.4
+      },
+      "ad8232": {
+        "min": 22.2,
+        "max": 36.3,
+        "mean": 29.5
+      }
+    },
+    "after": {
+      "original": {
+        "min": 69.4,
+        "max": 70.6,
+        "mean": 70.2
+      },
+      "ad8232": {
+        "min": 66.6,
+        "max": 69.1,
+        "mean": 67.8
+      }
+    }
+  },
+  "seeds": [
+    42,
+    43,
+    44,
+    45,
+    46
+  ]
+}

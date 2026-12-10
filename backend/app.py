@@ -16,17 +16,17 @@ Usage
 The server starts on http://127.0.0.1:5000
 """
 
+import datetime
+import io
+import json
+import math
 import os
 import sys
-import io
 import uuid
-import math
-import json
 import warnings
-import datetime
 
 import numpy as np
-from flask import Flask, request, jsonify
+from flask import Flask, request
 from flask_cors import CORS
 
 warnings.filterwarnings("ignore")
@@ -38,11 +38,16 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 sys.path.insert(0, os.path.join(_ROOT, "src"))
 
-from ecg_analyzer import predict_combined, check_signal_quality
 from config import (
-    DEFAULT_SAMPLING_RATE, PATIENT_ID_DEFAULT, MODEL_FILENAME,
-    ALLOWED_SAMPLING_RATES, MAX_SIGNAL_SAMPLES, CORS_ORIGINS,
+    ALLOWED_SAMPLING_RATES,
+    CORS_ORIGINS,
+    DEFAULT_SAMPLING_RATE,
+    MAX_SIGNAL_SAMPLES,
+    MODEL_FILENAME,
+    PATIENT_ID_DEFAULT,
 )
+
+from ecg_analyzer import check_signal_quality, predict_combined
 
 # ---------------------------------------------------------------------------
 # App setup
@@ -197,6 +202,6 @@ def analyze():
 
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
-    print(f"\nECG API starting on http://127.0.0.1:5000")
+    print("\nECG API starting on http://127.0.0.1:5000")
     print(f"Model: {'loaded' if _model else 'NOT loaded (rules-only)'}\n")
     app.run(debug=False, host="127.0.0.1", port=5000)

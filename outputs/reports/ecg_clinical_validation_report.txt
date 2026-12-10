@@ -4,7 +4,7 @@
   Device        : Portable ECG Monitor with Arrhythmia Detector
   Algorithm     : Pan-Tompkins + hybrid (Phase 2 rules -> Random Forest)
                   ML owns Normal/AFib/PVC; rules own Bradycardia/Tachycardia
-  Report date   : 2026-12-08 18:51
+  Report date   : 2026-12-10 07:23
   Intended use  : Research/education screening prototype (adults)
   Regulatory    : NOT FDA cleared -- not a medical device
 
@@ -23,38 +23,38 @@
   MIT-BIH's few, borderline rate-class records, not an ML failure.
   Class                Sens%           95% CI    Spec%           95% CI    Prec%      F1%      N   Pts
   ----------------------------------------------------------------------------------------------------
-  Normal                90.4        84.3-95.4     78.2        62.3-89.7     91.1     90.8   3526    38 [SPEC BELOW TARGET]
-  AFib                  61.0        34.3-85.4     95.9        91.6-99.1     61.6     61.3    487     7 [SENS BELOW TARGET]
-  PVC                   61.7        39.7-78.1     91.1        85.5-95.4     57.6     59.5    809    19 [SENS BELOW TARGET]
+  Normal                89.4        82.3-95.1     78.8        64.2-90.3     91.3     90.3   3526    38 [SPEC BELOW TARGET]
+  AFib                  69.2        39.5-96.9     97.7        94.6-99.7     76.6     72.7    487     7 [SENS BELOW TARGET]
+  PVC                   68.4        46.9-84.5     90.4        83.9-95.5     58.1     62.8    809    19 [SENS BELOW TARGET]
   Bradycardia            0.0          0.0-0.0     97.9        94.7-99.8      0.0      0.0    119     1 [rule-owned] [SENS BELOW TARGET]
   Tachycardia            0.0          0.0-0.0    100.0      100.0-100.0      n/a      n/a      5     3 [rule-owned] [SENS BELOW TARGET]
 
-  ML sub-model ROC-AUC (Normal/AFib/PVC, macro OvR): 0.9336  [OK]
+  ML sub-model ROC-AUC (Normal/AFib/PVC, macro OvR): 0.9434  [OK]
 
   --------------------------------------------------------------------
   2. CONFUSION MATRIX (rows = true class, cols = predicted)
   --------------------------------------------------------------------
                      Normal       AFib        PVC    Bradyca    Tachyca
-          Normal       3187         81        167         91          0
-            AFib         28        297        162          0          0
-             PVC        197        104        499          9          0
-     Bradycardia         82          0         37          0          0
-     Tachycardia          3          0          2          0          0
+          Normal       3153         37        245         91          0
+            AFib         34        337        116          0          0
+             PVC        190         57        553          9          0
+     Bradycardia         76          9         34          0          0
+     Tachycardia          1          0          4          0          0
 
   --------------------------------------------------------------------
   3. FAILURE ANALYSIS -- Most-Confused Pairs
   --------------------------------------------------------------------
   True class         Predicted as        Count     Rate
   -------------------------------------------------------
-  PVC                Normal                197     24.3%
-  Normal             PVC                   167      4.7%
-  AFib               PVC                   162     33.3%
-  PVC                AFib                  104     12.9%
+  Normal             PVC                   245      7.0%
+  PVC                Normal                190     23.5%
+  AFib               PVC                   116     23.8%
   Normal             Bradycardia            91      2.6%
-  Bradycardia        Normal                 82     68.9%
-  Normal             AFib                   81      2.3%
-  Bradycardia        PVC                    37     31.1%
-  AFib               Normal                 28      5.8%
+  Bradycardia        Normal                 76     63.9%
+  PVC                AFib                   57      7.0%
+  Normal             AFib                   37      1.1%
+  AFib               Normal                 34      7.0%
+  Bradycardia        PVC                    34     28.6%
   PVC                Bradycardia             9      1.1%
 
   Likely causes:
@@ -65,12 +65,12 @@
   --------------------------------------------------------------------
   4. CLINICAL SAFETY METRICS
   --------------------------------------------------------------------
-  False Negative Rate (missed arrhythmias): 21.8%  (target < 12.0%)  [FAIL]
-  False Positive Rate (false alarms):       9.6%  (target < 8.0%)  [FAIL]
-  Missed arrhythmias : 310 / 1420 arrhythmia windows
-  False alarms       : 339 / 3526 normal windows
-  Arrhythmia -> wrong arrhythmia (e.g. AFib->PVC): 314 (22.1% of arrhythmias)
-  Total arrhythmia error (missed + substituted): 624 / 1420 (43.9%)
+  False Negative Rate (missed arrhythmias): 21.2%  (target < 12.0%)  [FAIL]
+  False Positive Rate (false alarms):       10.6%  (target < 8.0%)  [FAIL]
+  Missed arrhythmias : 301 / 1420 arrhythmia windows
+  False alarms       : 373 / 3526 normal windows
+  Arrhythmia -> wrong arrhythmia (e.g. AFib->PVC): 229 (16.1% of arrhythmias)
+  Total arrhythmia error (missed + substituted): 530 / 1420 (37.3%)
   NOTE: FNR above counts only arrhythmia->Normal. A substitution keeps
   a non-Normal label yet can still change management, so it is reported
   separately here rather than folded into a single PASS/FAIL.
@@ -80,12 +80,12 @@
   --------------------------------------------------------------------
   True class         Predicted as         Count  Status
   -------------------------------------------------------
-  AFib               Normal                  28  [FAIL]
-  PVC                Normal                 197  [FAIL]
-  Bradycardia        Normal                  82  [FAIL]
-  Tachycardia        Normal                   3  [FAIL]
-  AFib               PVC                    162  [FAIL]
-  Tachycardia        PVC                      2  [FAIL]
+  AFib               Normal                  34  [FAIL]
+  PVC                Normal                 190  [FAIL]
+  Bradycardia        Normal                  76  [FAIL]
+  Tachycardia        Normal                   1  [FAIL]
+  AFib               PVC                    116  [FAIL]
+  Tachycardia        PVC                      4  [FAIL]
 
   Overall dangerous-misclassification check: [FAIL] See above
 
@@ -99,8 +99,9 @@
   - Performance may degrade with poor electrode contact or motion artifact
   - Validated only on single-lead (MLII) recordings at 360 Hz
   - Short recordings (< 30 s) provide less reliable HRV metrics
-  - Overall accuracy ~81%; clinical judgment required for borderline cases
+  - Overall accuracy ~82%; clinical judgment required for borderline cases
   - Algorithm trained on MIT-BIH database (1975-1980); may not reflect modern demographics
+  - Slightly optimistic: the P-wave baseline and threshold were chosen on MIT-BIH itself
 
   --------------------------------------------------------------------
   6. REGULATORY DISCLAIMERS
@@ -118,15 +119,33 @@
   7. SUMMARY
   --------------------------------------------------------------------
   CV samples (OOF) : 4946 windows from 45 patients
-  Overall accuracy : 80.5%  95% CI [72.9-87.6] (patient bootstrap)
-  Macro sens       : 42.6%  95% CI [36.2-60.5] (patient bootstrap)
-  Macro spec       : 92.6%  95% CI [89.6-95.1] (patient bootstrap)
-  ML ROC-AUC       : 0.9336  (Normal/AFib/PVC)  95% CI [0.888-0.967] (patient bootstrap)
-  FNR (arr->Normal): 21.8%  95% CI [10.3-37.7] (patient bootstrap)
-  FPR (Normal->arr): 9.6%  95% CI [4.6-15.7] (patient bootstrap)
+  Overall accuracy : 81.7%  95% CI [74.1-88.6] (patient bootstrap)
+  Macro sens       : 45.4%  95% CI [38.7-64.4] (patient bootstrap)
+  Macro spec       : 93.0%  95% CI [90.0-95.5] (patient bootstrap)
+  ML ROC-AUC       : 0.9434  (Normal/AFib/PVC)  95% CI [0.906-0.971] (patient bootstrap)
+  FNR (arr->Normal): 21.2%  95% CI [9.7-35.8] (patient bootstrap)
+  FPR (Normal->arr): 10.6%  95% CI [4.9-17.7] (patient bootstrap)
   Performance targets met : NO -- see above
   Clinical safety  : FAIL
 
 ========================================================================
   END OF CLINICAL VALIDATION SUMMARY
 ========================================================================
+
+  AS SHIPPED
+  The figures above force a best guess on every window. The tool itself
+  answers INCONCLUSIVE when unsure, counted below as not detected.
+{
+  "inconclusive_pct": 13.32,
+  "accuracy_pct": 74.87,
+  "accuracy_when_labelled_pct": 86.42,
+  "sensitivity_pct": {
+    "Normal": 85.59,
+    "AFib": 56.06,
+    "PVC": 50.93,
+    "Bradycardia": 0.0,
+    "Tachycardia": 0.0
+  },
+  "false_negative_rate": 14.08,
+  "false_positive_rate": 7.57
+}
