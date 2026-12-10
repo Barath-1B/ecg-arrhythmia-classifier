@@ -1,15 +1,15 @@
 {
-  "_note": "Development metrics from a SINGLE record-level hold-out split. These are NOT the reported performance figures \u2014 a small/imbalanced test split can make them optimistic. The reported, leakage-free numbers come from Phase 5 record-level cross-validation (outputs/reports/ecg_clinical_validation_report.*).",
+  "_note": "Development metrics from a SINGLE patient-level hold-out split. These are NOT the reported performance figures \u2014 a small/imbalanced test split can make them optimistic. The reported, leakage-free numbers come from Phase 5 nested patient-level cross-validation (outputs/reports/ecg_clinical_validation_report.*).",
   "validation": {
-    "accuracy": 0.642089093701997,
-    "macro_sens": 0.433390400233835,
-    "macro_spec": 0.9084613064788197,
-    "roc_auc": 0.9418658376306471
+    "accuracy": 0.7281690140845071,
+    "macro_sens": 0.4104891573395381,
+    "macro_spec": 0.9184909391464,
+    "roc_auc": 0.9050600832960617
   },
   "test": {
-    "accuracy": 0.7944827586206896,
-    "macro_sens": 0.375251514208513,
-    "macro_spec": 0.9233453790737794,
-    "roc_auc": 0.9320983150156881
+    "accuracy": 0.6304347826086957,
+    "macro_sens": 0.35565320013764035,
+    "macro_spec": 0.8946927298058437,
+    "roc_auc": 0.9064300405609255
   }
 }

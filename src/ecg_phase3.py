@@ -110,6 +110,21 @@ ALL_RECORDS = [
     228, 230, 231, 232, 233, 234,
 ]
 
+# MIT-BIH has 48 records but 47 subjects: records 201 and 202 come from the
+# SAME patient (PhysioNet MIT-BIH directory notes). Every split, hyperparameter
+# search and bootstrap groups by PATIENT, not by record, so that patient's
+# windows can never sit on both sides of a train/test boundary.
+SAME_PATIENT_RECORDS = {202: 201}
+
+
+def record_to_patient(record_ids) -> np.ndarray:
+    """Map MIT-BIH record numbers to patient ids (202 -> 201; others unchanged)."""
+    rec = np.asarray(record_ids, dtype=int)
+    pat = rec.copy()
+    for rec_id, patient_id in SAME_PATIENT_RECORDS.items():
+        pat[rec == rec_id] = patient_id
+    return pat
+
 
 # =============================================================================
 # 1. ANNOTATION-BASED LABELLING
@@ -253,7 +268,7 @@ def build_dataset(verbose: bool = True, ad8232: bool = True) -> tuple:
     -------
     X : ndarray, shape (n_samples, 11)
     y : ndarray, shape (n_samples,)
-    record_ids : ndarray, shape (n_samples,)  [for record-level stratification]
+    record_ids : ndarray, shape (n_samples,)  [map to patients with record_to_patient()]
     variants : ndarray, shape (n_samples,)  VARIANT_ORIGINAL or VARIANT_AD8232
     """
     import wfdb
@@ -354,11 +369,19 @@ def build_dataset(verbose: bool = True, ad8232: bool = True) -> tuple:
 # =============================================================================
 
 def train_model(X_train: np.ndarray, y_train: np.ndarray,
-                groups: np.ndarray, verbose: bool = True) -> RandomForestClassifier:
+                groups: np.ndarray,
+                verbose: bool = True) -> RandomForestClassifier:
     """
-    Grid-search over RF hyperparameters using stratified 5-fold CV grouped by
-    record (`groups`), optimising for weighted F1. Windows overlap by 50 %, so
-    ungrouped folds would reward hyperparameters that memorise a record.
+    Grid-search over RF hyperparameters with PATIENT-grouped stratified CV,
+    optimising for weighted F1, then refit the best setting on all of
+    (X_train, y_train).
+
+    `groups` gives the patient id of every row. The inner CV folds split by
+    patient, so a configuration is never scored on windows from a patient it
+    was fitted on (overlapping 30 s windows from one patient are near
+    duplicates; window-level folds would reward memorising patients). Callers
+    that report performance must pass ONLY training patients here: everything
+    tuned in this function is then tuned on patients held out from scoring.
 
     Returns the best fitted estimator.
     """
@@ -374,10 +397,14 @@ def train_model(X_train: np.ndarray, y_train: np.ndarray,
         n_jobs=-1,
     )
 
-    cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
+    groups = np.asarray(groups)
+    n_splits = min(5, len(np.unique(groups)))
+    cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True,
+                              random_state=RANDOM_STATE)
 
     if verbose:
-        print("\n  Running GridSearchCV (record-grouped 5-fold, scoring=f1_weighted) ...")
+        print(f"\n  Running GridSearchCV (patient-grouped {n_splits}-fold, "
+              f"scoring=f1_weighted) ...")
         t0 = time.time()
 
     gs = GridSearchCV(
@@ -662,31 +689,34 @@ def run_phase3(skip_build: bool = False,
     # Bradycardia/Tachycardia are owned by the Phase 2 rules (see ML_CLASSES).
     ml_mask = np.isin(y, ML_CLASSES)
     X_ml, y_ml, record_ids_ml = X[ml_mask], y[ml_mask], record_ids[ml_mask]
+    patient_ids_ml = record_to_patient(record_ids_ml)
     variants_ml = variants[ml_mask]
     print(f"\n  ML training set (classes {ML_CLASSES}): {len(X_ml)} / {len(X)} windows "
           f"({int(ml_mask.sum())} kept; {int((~ml_mask).sum())} rate-class windows "
           f"reserved for the rules)")
 
     # ---- Step 2: splits -------------------------------------------------
-    print("\n[2] Splitting ML dataset at RECORD level (70 train / 15 val / 15 test) ...")
+    print("\n[2] Splitting ML dataset at PATIENT level (70 train / 15 val / 15 test) ...")
 
-    # CRITICAL: Split at record level, not window level, to prevent data leakage
-    # (adjacent windows from same record must not appear in both train and test)
+    # CRITICAL: Split by patient, not window, to prevent data leakage
+    # (overlapping windows from one patient must not appear in both train and
+    # test; records 201/202 are the same patient, see record_to_patient)
     gss = GroupShuffleSplit(n_splits=1, test_size=0.15, random_state=RANDOM_STATE)
-    trainval_idx, test_idx = next(gss.split(X_ml, y_ml, groups=record_ids_ml))
+    trainval_idx, test_idx = next(gss.split(X_ml, y_ml, groups=patient_ids_ml))
 
     X_trainval, X_test = X_ml[trainval_idx], X_ml[test_idx]
     y_trainval, y_test = y_ml[trainval_idx], y_ml[test_idx]
+    patient_ids_trainval = patient_ids_ml[trainval_idx]
     variants_trainval, variants_test = variants_ml[trainval_idx], variants_ml[test_idx]
-    record_ids_trainval = record_ids_ml[trainval_idx]
 
     # Then split train/val from remaining (15 % of trainval ≈ 17.6% of total)
     val_frac = 0.15 / 0.85
     gss_val = GroupShuffleSplit(n_splits=1, test_size=val_frac, random_state=RANDOM_STATE)
-    train_idx, val_idx = next(gss_val.split(X_trainval, y_trainval, groups=record_ids_trainval))
+    train_idx, val_idx = next(gss_val.split(X_trainval, y_trainval, groups=patient_ids_trainval))
 
     X_train, X_val = X_trainval[train_idx], X_trainval[val_idx]
     y_train, y_val = y_trainval[train_idx], y_trainval[val_idx]
+    patient_ids_train = patient_ids_trainval[train_idx]
 
     # Train on both variants; score val/test on the original signals so these
     # numbers stay comparable with earlier runs. AD8232 scoring: ecg_ad8232_eval.py
@@ -701,8 +731,7 @@ def run_phase3(skip_build: bool = False,
 
     # ---- Step 3: train --------------------------------------------------
     print("\n[3] Training Random Forest ...")
-    model = train_model(X_train, y_train,
-                        groups=record_ids_trainval[train_idx], verbose=True)
+    model = train_model(X_train, y_train, groups=patient_ids_train, verbose=True)
 
     # ---- Step 4: validation set -----------------------------------------
     print("\n[4] Validation-set evaluation:")
@@ -717,7 +746,8 @@ def run_phase3(skip_build: bool = False,
     # refit on the full ML dataset (train+val+test, Normal/AFib/PVC) using the
     # tuned hyperparameters, so it uses every learnable window. Rate classes are
     # handled by the rules. Phase 5 estimates the hybrid's generalisation via
-    # record-level cross-validation.
+    # nested patient-level cross-validation (it re-tunes inside every fold, so
+    # these hyperparameters never touch the patients it scores).
     deployed = clone(model).fit(X_ml, y_ml)
     joblib.dump(deployed, MODEL_PATH)
     print(f"\n[6] Deployed model refit on full ML dataset ({len(X_ml)} samples, "
@@ -727,10 +757,10 @@ def run_phase3(skip_build: bool = False,
     # ---- Save metrics JSON ----------------------------------------------
     metrics = {
         "_note": (
-            "Development metrics from a SINGLE record-level hold-out split. "
+            "Development metrics from a SINGLE patient-level hold-out split. "
             "These are NOT the reported performance figures — a small/imbalanced "
             "test split can make them optimistic. The reported, leakage-free "
-            "numbers come from Phase 5 record-level cross-validation "
+            "numbers come from Phase 5 nested patient-level cross-validation "
             "(outputs/reports/ecg_clinical_validation_report.*)."
         ),
         "validation": {k: (float(v) if isinstance(v, (np.floating, float))

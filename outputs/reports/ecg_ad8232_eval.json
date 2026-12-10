@@ -6,16 +6,16 @@
       "original": {
         "windows": 4946,
         "afib_windows": 487,
-        "afib_recall_pct": 72.7,
-        "afib_recall_as_shipped_pct": 63.2,
-        "afib_precision_pct": 84.7,
-        "afib_false_alarm_on_normal_pct": 0.9,
-        "inconclusive_on_afib_pct": 19.9,
-        "accuracy_pct": 81.5,
+        "afib_recall_pct": 72.9,
+        "afib_recall_as_shipped_pct": 63.0,
+        "afib_precision_pct": 84.1,
+        "afib_false_alarm_on_normal_pct": 1.0,
+        "inconclusive_on_afib_pct": 19.5,
+        "accuracy_pct": 81.0,
         "recall_pct": {
-          "Normal": 89.9,
-          "AFib": 72.7,
-          "PVC": 62.4,
+          "Normal": 89.8,
+          "AFib": 72.9,
+          "PVC": 60.3,
           "Bradycardia": 0.0,
           "Tachycardia": 0.0
         }
@@ -23,16 +23,16 @@
       "ad8232": {
         "windows": 4903,
         "afib_windows": 482,
-        "afib_recall_pct": 31.5,
-        "afib_recall_as_shipped_pct": 16.4,
-        "afib_precision_pct": 70.4,
+        "afib_recall_pct": 32.4,
+        "afib_recall_as_shipped_pct": 17.0,
+        "afib_precision_pct": 72.6,
         "afib_false_alarm_on_normal_pct": 0.7,
-        "inconclusive_on_afib_pct": 64.9,
+        "inconclusive_on_afib_pct": 63.1,
         "accuracy_pct": 79.4,
         "recall_pct": {
-          "Normal": 90.6,
-          "AFib": 31.5,
-          "PVC": 71.6,
+          "Normal": 90.8,
+          "AFib": 32.4,
+          "PVC": 70.6,
           "Bradycardia": 0.0,
           "Tachycardia": 0.0
         }
@@ -42,16 +42,16 @@
       "original": {
         "windows": 4946,
         "afib_windows": 487,
-        "afib_recall_pct": 69.8,
-        "afib_recall_as_shipped_pct": 60.0,
-        "afib_precision_pct": 71.4,
-        "afib_false_alarm_on_normal_pct": 1.6,
-        "inconclusive_on_afib_pct": 25.9,
-        "accuracy_pct": 80.6,
+        "afib_recall_pct": 70.0,
+        "afib_recall_as_shipped_pct": 59.3,
+        "afib_precision_pct": 73.3,
+        "afib_false_alarm_on_normal_pct": 1.4,
+        "inconclusive_on_afib_pct": 26.1,
+        "accuracy_pct": 80.7,
         "recall_pct": {
-          "Normal": 89.2,
-          "AFib": 69.8,
-          "PVC": 61.8,
+          "Normal": 89.4,
+          "AFib": 70.0,
+          "PVC": 61.7,
           "Bradycardia": 0.0,
           "Tachycardia": 0.0
         }
@@ -59,16 +59,16 @@
       "ad8232": {
         "windows": 4903,
         "afib_windows": 482,
-        "afib_recall_pct": 68.9,
-        "afib_recall_as_shipped_pct": 58.7,
-        "afib_precision_pct": 69.9,
+        "afib_recall_pct": 69.1,
+        "afib_recall_as_shipped_pct": 56.4,
+        "afib_precision_pct": 70.1,
         "afib_false_alarm_on_normal_pct": 1.6,
-        "inconclusive_on_afib_pct": 28.4,
+        "inconclusive_on_afib_pct": 29.7,
         "accuracy_pct": 82.4,
         "recall_pct": {
-          "Normal": 89.8,
-          "AFib": 68.9,
-          "PVC": 71.0,
+          "Normal": 90.1,
+          "AFib": 69.1,
+          "PVC": 69.6,
           "Bradycardia": 0.0,
           "Tachycardia": 0.0
         }
@@ -78,26 +78,26 @@
   "afib_recall_pct_across_seeds": {
     "before": {
       "original": {
-        "min": 71.3,
-        "max": 72.7,
-        "mean": 72.1
+        "min": 71.7,
+        "max": 72.9,
+        "mean": 72.4
       },
       "ad8232": {
-        "min": 24.1,
-        "max": 32.2,
-        "mean": 28.5
+        "min": 22.2,
+        "max": 36.3,
+        "mean": 29.5
       }
     },
     "after": {
       "original": {
-        "min": 69.2,
-        "max": 70.4,
-        "mean": 69.8
+        "min": 69.4,
+        "max": 70.6,
+        "mean": 70.2
       },
       "ad8232": {
-        "min": 66.4,
-        "max": 68.9,
-        "mean": 67.4
+        "min": 66.6,
+        "max": 69.1,
+        "mean": 67.8
       }
     }
   },

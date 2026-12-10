@@ -29,9 +29,7 @@ import matplotlib
 import numpy as np
 
 matplotlib.use("Agg")
-import joblib
 import matplotlib.pyplot as plt
-from sklearn.base import clone
 from sklearn.metrics import confusion_matrix, roc_auc_score
 from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.preprocessing import label_binarize
@@ -46,7 +44,7 @@ sys.path.insert(0, _HERE)
 from ecg_analyzer import CONFIDENCE_THRESHOLD, _canonical_diagnosis
 from ecg_phase1 import FEATURE_KEYS
 from ecg_phase2 import classify_ecg
-from ecg_phase3 import ML_CLASSES, VARIANT_ORIGINAL
+from ecg_phase3 import ML_CLASSES, VARIANT_ORIGINAL, record_to_patient, train_model
 
 CLASSES      = ["Normal", "AFib", "PVC", "Bradycardia", "Tachycardia"]
 N_CLASSES    = len(CLASSES)
@@ -59,9 +57,6 @@ N_BOOTSTRAP  = 2000   # iterations for 95 % CI
 # Known ways these figures can flatter the system; printed in both reports.
 OPTIMISM_NOTES = [
     "Slightly optimistic: the P-wave baseline and threshold were chosen on MIT-BIH itself",
-    "Slightly optimistic: RF hyperparameters were tuned on records that are also scored here",
-    "Folds are grouped by record, not person (records 201 and 202 are the same person)",
-    "95% CIs resample overlapping windows, not patients, so they are too narrow",
 ]
 
 PLOTS_DIR    = os.path.join(ROOT, "outputs", "plots")
@@ -141,66 +136,112 @@ def shipped_stats(y_true: np.ndarray, shipped: np.ndarray) -> dict:
 
 
 # =============================================================================
-# 1. BOOTSTRAP CI
+# 1. PATIENT-LEVEL (CLUSTER) BOOTSTRAP CI
 # =============================================================================
+#
+# Windows are NOT independent: each record is cut into overlapping 30 s windows
+# (50 % stride), so one patient contributes up to ~120 near-duplicate rows.
+# Resampling windows treats those as independent evidence and makes the CIs far
+# too narrow. The unit of independence is the PATIENT, so the bootstrap draws
+# patients with replacement and takes all of each drawn patient's windows.
 
-def bootstrap_metric(y_true: np.ndarray, y_pred: np.ndarray,
-                     metric_fn, n_iter: int = N_BOOTSTRAP,
-                     ci: float = 0.95) -> tuple:
+def _class_rates(cm: np.ndarray, c: int) -> dict:
+    """Sensitivity/specificity/precision/F1 of class c from a confusion matrix.
+
+    A rate whose denominator is zero is NaN (undefined), not 0: a bootstrap
+    sample with no patient of that class says nothing about its sensitivity.
     """
-    Compute a scalar metric and its bootstrap CI.
+    tp = cm[c, c]
+    fn = cm[c, :].sum() - tp
+    fp = cm[:, c].sum() - tp
+    tn = cm.sum() - tp - fn - fp
+    sens = tp / (tp + fn) if (tp + fn) > 0 else np.nan
+    spec = tn / (tn + fp) if (tn + fp) > 0 else np.nan
+    prec = tp / (tp + fp) if (tp + fp) > 0 else np.nan
+    if np.isnan(sens) or np.isnan(prec):
+        f1 = np.nan
+    else:
+        f1 = 2 * sens * prec / (sens + prec) if (sens + prec) > 0 else 0.0
+    return {"sensitivity": sens, "specificity": spec, "precision": prec, "f1": f1}
 
-    Parameters
-    ----------
-    metric_fn : callable(y_true, y_pred) -> float
 
-    Returns
-    -------
-    point_est, ci_low, ci_high
+def _ml_roc_auc(y_true: np.ndarray, y_proba: np.ndarray) -> float:
+    """Macro one-vs-rest ROC-AUC of the ML sub-model over the ML classes present."""
+    present = [c for c in ML_CLASSES if np.any(y_true == c)]
+    mask = np.isin(y_true, present)
+    if len(present) < 2:
+        return np.nan
+    y_bin = label_binarize(y_true[mask], classes=list(range(N_CLASSES)))
+    try:
+        return float(roc_auc_score(y_bin[:, present], y_proba[mask][:, present],
+                                   average="macro", multi_class="ovr"))
+    except ValueError:
+        return np.nan
+
+
+def summary_metrics(y_true: np.ndarray, y_pred: np.ndarray,
+                    y_proba: np.ndarray) -> dict:
+    """Every reported scalar metric, computed from one set of predictions."""
+    cm = confusion_matrix(y_true, y_pred, labels=list(range(N_CLASSES)))
+    per = [_class_rates(cm, c) for c in range(N_CLASSES)]
+    out = {
+        "accuracy"  : float(np.trace(cm) / cm.sum()) if cm.sum() else np.nan,
+        # Macro over the classes with support in this sample (matches the point
+        # estimate, where every class is present).
+        "macro_sens": float(np.nanmean([p["sensitivity"] for p in per])),
+        "macro_spec": float(np.nanmean([p["specificity"] for p in per])),
+        "roc_auc"   : _ml_roc_auc(y_true, y_proba),
+    }
+    arr, nrm = y_true != 0, y_true == 0
+    out["fnr"] = float(np.mean(y_pred[arr] == 0)) if arr.any() else np.nan
+    out["fpr"] = float(np.mean(y_pred[nrm] != 0)) if nrm.any() else np.nan
+    for c, cname in enumerate(CLASSES):
+        for k, v in per[c].items():
+            out[f"{cname}.{k}"] = float(v)
+    return out
+
+
+def patient_bootstrap(y_true: np.ndarray, y_pred: np.ndarray,
+                      y_proba: np.ndarray, patients: np.ndarray,
+                      n_iter: int = N_BOOTSTRAP, ci: float = 0.95) -> dict:
     """
-    point = metric_fn(y_true, y_pred)
-    scores = []
+    Point estimates and 95 % CIs for summary_metrics(), bootstrapping over
+    PATIENTS (cluster bootstrap), not windows.
+
+    Returns {metric: {"value", "ci_low", "ci_high", "n_defined"}} where
+    n_defined counts the bootstrap draws in which the metric was defined (e.g.
+    Tachycardia sensitivity is undefined in draws that contain none of its few
+    patients). CIs use only the defined draws.
+    """
+    point = summary_metrics(y_true, y_pred, y_proba)
+    uniq = np.unique(patients)
+    rows_of = [np.flatnonzero(patients == p) for p in uniq]
     rng = np.random.default_rng(RANDOM_STATE)
-    n = len(y_true)
+    draws = {k: [] for k in point}
     for _ in range(n_iter):
-        idx = rng.integers(0, n, size=n)
-        scores.append(metric_fn(y_true[idx], y_pred[idx]))
+        pick = rng.integers(0, len(uniq), size=len(uniq))
+        idx = np.concatenate([rows_of[i] for i in pick])
+        m = summary_metrics(y_true[idx], y_pred[idx], y_proba[idx])
+        for k, v in m.items():
+            draws[k].append(v)
     alpha = (1.0 - ci) / 2.0
-    lo = np.percentile(scores, alpha * 100)
-    hi = np.percentile(scores, (1.0 - alpha) * 100)
-    return float(point), float(lo), float(hi)
+    out = {}
+    for k, v in point.items():
+        d = np.asarray(draws[k], dtype=float)
+        d = d[~np.isnan(d)]
+        if len(d):
+            lo, hi = np.percentile(d, [alpha * 100, (1.0 - alpha) * 100])
+        else:
+            lo = hi = np.nan
+        out[k] = {"value": float(v), "ci_low": float(lo), "ci_high": float(hi),
+                  "n_defined": int(len(d))}
+    return out
 
 
-def per_class_metrics_with_ci(y_true: np.ndarray, y_pred: np.ndarray,
-                               class_idx: int,
-                               n_iter: int = N_BOOTSTRAP) -> dict:
-    """Bootstrap CIs for sensitivity, specificity, precision, F1 of one class."""
-    def _sens(yt, yp):
-        tp = np.sum((yt == class_idx) & (yp == class_idx))
-        fn = np.sum((yt == class_idx) & (yp != class_idx))
-        return tp / (tp + fn) if (tp + fn) > 0 else 0.0
-
-    def _spec(yt, yp):
-        tn = np.sum((yt != class_idx) & (yp != class_idx))
-        fp = np.sum((yt != class_idx) & (yp == class_idx))
-        return tn / (tn + fp) if (tn + fp) > 0 else 0.0
-
-    def _prec(yt, yp):
-        tp = np.sum((yt == class_idx) & (yp == class_idx))
-        fp = np.sum((yt != class_idx) & (yp == class_idx))
-        return tp / (tp + fp) if (tp + fp) > 0 else 0.0
-
-    def _f1(yt, yp):
-        s, p = _sens(yt, yp), _prec(yt, yp)
-        return 2 * s * p / (s + p) if (s + p) > 0 else 0.0
-
-    results = {}
-    for name, fn in [("sensitivity", _sens), ("specificity", _spec),
-                      ("precision", _prec), ("f1", _f1)]:
-        val, lo, hi = bootstrap_metric(y_true, y_pred, fn, n_iter=n_iter)
-        results[name] = {"value": val, "ci_low": lo, "ci_high": hi}
-    results["support"] = int(np.sum(y_true == class_idx))
-    return results
+def patients_per_class(y_true: np.ndarray, patients: np.ndarray) -> dict:
+    """Number of distinct patients contributing windows to each class."""
+    return {cname: int(len(np.unique(patients[y_true == c])))
+            for c, cname in enumerate(CLASSES)}
 
 
 # =============================================================================
@@ -341,8 +382,21 @@ def generate_report(y_true: np.ndarray, y_pred: np.ndarray,
                     safety: dict,
                     confusions: list,
                     dangerous: list,
-                    cm: np.ndarray) -> str:
-    """Build the full Clinical Validation Summary as a formatted string."""
+                    cm: np.ndarray,
+                    boot: dict | None = None,
+                    n_patients: int | None = None) -> str:
+    """Build the full Clinical Validation Summary as a formatted string.
+
+    `boot` is patient_bootstrap()'s output; when given, overall metrics and
+    the safety rates are printed with their patient-level 95 % CIs.
+    """
+    def pct(v):
+        return "  n/a" if v is None or np.isnan(v) else f"{v * 100:5.1f}"
+
+    def ci_txt(d):
+        if np.isnan(d["ci_low"]):
+            return "n/a"
+        return f"{d['ci_low'] * 100:.1f}-{d['ci_high'] * 100:.1f}"
 
     now   = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     lines = []
@@ -372,15 +426,21 @@ def generate_report(y_true: np.ndarray, y_pred: np.ndarray,
     lines.append("  Regulatory    : NOT FDA cleared -- not a medical device")
 
     # 1. Per-class performance
-    h2("1. PER-CLASS PERFORMANCE (5-fold record-level cross-validation, out-of-fold)")
-    lines.append("  Leakage-free: a patient's overlapping windows never span train/test.")
+    h2("1. PER-CLASS PERFORMANCE (nested 5-fold PATIENT-level cross-validation)")
+    lines.append("  Leakage-free: a patient's overlapping windows never span train/test")
+    lines.append("  (records 201/202 are one patient), and the RF hyperparameters are")
+    lines.append("  re-tuned inside each fold on that fold's training patients only.")
+    lines.append(f"  95% CIs: patient-level cluster bootstrap ({N_BOOTSTRAP} draws over "
+                 f"{n_patients if n_patients is not None else '?'} patients),")
+    lines.append("  NOT window-level: overlapping windows from one patient are not")
+    lines.append("  independent evidence. Pts = patients contributing to the class.")
     lines.append("  Metrics are for the HYBRID pipeline that ships (rules -> ML fallback).")
     lines.append("  Normal/AFib/PVC are ML-decided; Bradycardia/Tachycardia are rule-decided")
     lines.append("  (rate rules): their sensitivity reflects how often the HR rule fires on")
     lines.append("  MIT-BIH's few, borderline rate-class records, not an ML failure.")
     hdr = (f"  {'Class':<18} {'Sens%':>7} {'95% CI':>16}  "
            f"{'Spec%':>7} {'95% CI':>16}  "
-           f"{'Prec%':>7}  {'F1%':>7}  {'N':>5}")
+           f"{'Prec%':>7}  {'F1%':>7}  {'N':>5}  {'Pts':>4}")
     lines.append(hdr)
     lines.append(f"  {'-'*100}")
 
@@ -392,24 +452,25 @@ def generate_report(y_true: np.ndarray, y_pred: np.ndarray,
         f1    = m["f1"]
         n     = m["support"]
 
-        sens_ci = (f"{sens['ci_low']*100:.1f}-{sens['ci_high']*100:.1f}")
-        spec_ci = (f"{spec['ci_low']*100:.1f}-{spec['ci_high']*100:.1f}")
+        sens_ci = ci_txt(sens)
+        spec_ci = ci_txt(spec)
+        n_pts   = m.get("patients", 0)
 
         flag = ""
         if CLASSES.index(cname) in RATE_CLASSES:
             flag += " [rule-owned]"
-        if sens["value"] < 0.85:
+        if not sens["value"] >= 0.85:
             flag += " [SENS BELOW TARGET]"
             targets_met = False
-        if spec["value"] < 0.90:
+        if not spec["value"] >= 0.90:
             flag += " [SPEC BELOW TARGET]"
             targets_met = False
 
         lines.append(
-            f"  {cname:<18} {sens['value']*100:7.1f} "
-            f"{sens_ci:>16}  {spec['value']*100:7.1f} "
-            f"{spec_ci:>16}  {prec['value']*100:7.1f}  "
-            f"{f1['value']*100:7.1f}  {n:5d}{flag}"
+            f"  {cname:<18} {pct(sens['value']):>7} "
+            f"{sens_ci:>16}  {pct(spec['value']):>7} "
+            f"{spec_ci:>16}  {pct(prec['value']):>7}  "
+            f"{pct(f1['value']):>7}  {n:5d}  {n_pts:4d}{flag}"
         )
 
     lines.append(f"\n  ML sub-model ROC-AUC (Normal/AFib/PVC, macro OvR): {overall_roc_auc:.4f}"
@@ -459,11 +520,11 @@ def generate_report(y_true: np.ndarray, y_pred: np.ndarray,
     )
     lines.append(
         f"  Missed arrhythmias : {safety['missed_arrhythmias']} / "
-        f"{safety['total_arrhythmias']} arrhythmia recordings"
+        f"{safety['total_arrhythmias']} arrhythmia windows"
     )
     lines.append(
         f"  False alarms       : {safety['false_alarms']} / "
-        f"{safety['total_normals']} normal recordings"
+        f"{safety['total_normals']} normal windows"
     )
     lines.append(
         f"  Arrhythmia -> wrong arrhythmia (e.g. AFib->PVC): "
@@ -531,11 +592,22 @@ def generate_report(y_true: np.ndarray, y_pred: np.ndarray,
     )
 
     h2("7. SUMMARY")
-    lines.append(f"  CV samples (OOF) : {len(y_true)} samples")
-    lines.append(f"  Overall accuracy : {accuracy_pct:.1f}%")
-    lines.append(f"  Macro sens       : {macro_sens_pct:.1f}%")
-    lines.append(f"  Macro spec       : {macro_spec_pct:.1f}%")
-    lines.append(f"  ML ROC-AUC       : {overall_roc_auc:.4f}  (Normal/AFib/PVC)")
+    lines.append(f"  CV samples (OOF) : {len(y_true)} windows from "
+                 f"{n_patients if n_patients is not None else '?'} patients")
+
+    def _ci_suffix(key, scale=100.0, fmt=".1f"):
+        if not boot or np.isnan(boot[key]["ci_low"]):
+            return ""
+        return (f"  95% CI [{boot[key]['ci_low'] * scale:{fmt}}-"
+                f"{boot[key]['ci_high'] * scale:{fmt}}] (patient bootstrap)")
+
+    lines.append(f"  Overall accuracy : {accuracy_pct:.1f}%{_ci_suffix('accuracy')}")
+    lines.append(f"  Macro sens       : {macro_sens_pct:.1f}%{_ci_suffix('macro_sens')}")
+    lines.append(f"  Macro spec       : {macro_spec_pct:.1f}%{_ci_suffix('macro_spec')}")
+    lines.append(f"  ML ROC-AUC       : {overall_roc_auc:.4f}  (Normal/AFib/PVC)"
+                 f"{_ci_suffix('roc_auc', 1.0, '.3f')}")
+    lines.append(f"  FNR (arr->Normal): {safety['false_negative_rate']:.1f}%{_ci_suffix('fnr')}")
+    lines.append(f"  FPR (Normal->arr): {safety['false_positive_rate']:.1f}%{_ci_suffix('fpr')}")
     lines.append(f"  Performance targets met : {'YES' if targets_met else 'NO -- see above'}")
     lines.append(f"  Clinical safety  : {'PASS' if all_safe else 'FAIL'}")
     lines.append("")
@@ -567,19 +639,15 @@ def run_phase5():
     print("  PHASE 5 -- Clinical Validation")
     print("=" * 65)
 
-    # ---- Load model and dataset -----------------------------------------
-    if not os.path.isfile(MODEL_PATH):
-        print(f"  [ERROR] Model not found: {MODEL_PATH}")
-        print("  Run Phase 3 first:  python ecg_phase3.py")
-        return
-
+    # ---- Load dataset ---------------------------------------------------
+    # The deployed model file is NOT used here: every fold re-tunes and refits
+    # its own model on that fold's training patients (nested CV below).
     if not os.path.isfile(DATASET_PATH):
         print(f"  [ERROR] Dataset cache not found: {DATASET_PATH}")
-        print("  Run Phase 3 first:  python ecg_phase3.py")
+        print("  Run Phase 3 first:  python run_all.py --phase 3")
         return
 
-    print("\n[1] Loading model and dataset ...")
-    model = joblib.load(MODEL_PATH)
+    print("\n[1] Loading dataset ...")
     data  = np.load(DATASET_PATH)
     X, y  = data["X"], data["y"]
     if "record_ids" not in data.files:
@@ -587,78 +655,81 @@ def run_phase5():
         print("  Rebuild it:  python run_all.py --phase 3   (without --skip-build)")
         return
     record_ids = data["record_ids"]
+    patients   = record_to_patient(record_ids)
+    n_patients = int(len(np.unique(patients)))
     variants   = (data["variants"] if "variants" in data.files
                   else np.full(len(y), VARIANT_ORIGINAL))
-    print(f"  X shape: {X.shape}  |  Classes: {np.unique(y, return_counts=True)}")
+    print(f"  X shape: {X.shape}  |  {len(np.unique(record_ids))} records, "
+          f"{n_patients} patients  |  Classes: {np.unique(y, return_counts=True)}")
 
-    # ---- Leakage-free evaluation of the HYBRID pipeline -----------------
-    # Estimate generalization with record-level 5-fold cross-validation, so a
-    # patient's overlapping windows never span train and test. Predictions are
-    # collected out-of-fold: every sample is predicted by a system that never saw
-    # its record. Each fold trains a clone of the deployed model on that fold's
-    # ML_CLASSES rows (Normal/AFib/PVC), then predicts every test window through
-    # the *hybrid* path (Phase 2 rules first, ML fallback) — the same logic that
-    # ships in predict_combined. Bradycardia/Tachycardia are therefore scored on
-    # the deterministic rules, not on an ML model that never trains on them.
-    print("[2] Running record-level 5-fold CV of the hybrid pipeline (out-of-fold) ...")
+    # ---- Nested patient-level CV of the HYBRID pipeline -----------------
+    # Outer loop: 5 folds grouped by PATIENT. Every window is predicted by a
+    # system that never saw any window of its patient.
+    # Inner loop: everything that is tuned (the Random Forest hyperparameter
+    # grid, via train_model's patient-grouped GridSearchCV) is tuned on the
+    # outer fold's TRAINING patients only, so no scored patient influences any
+    # tuning decision. The Phase 2 rule thresholds are fixed clinical constants
+    # and the ML decision is argmax, so there is no other data-tuned threshold.
+    # Test windows go through the *hybrid* path (rules first, ML fallback) --
+    # the same logic that ships in predict_combined.
+    print("[2] Nested patient-level 5-fold CV of the hybrid pipeline "
+          "(hyperparameters re-tuned inside each fold) ...")
     y_true = y
     y_pred  = np.full(len(y), -1, dtype=int)
     y_proba = np.zeros((len(y), N_CLASSES))
+    fold_params = []
     shipped = np.full(len(y), INCONCLUSIVE, dtype=int)
     sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
-    for fold, (tr, te) in enumerate(sgkf.split(X, y, groups=record_ids), 1):
+    for fold, (tr, te) in enumerate(sgkf.split(X, y, groups=patients), 1):
+        assert not set(patients[tr]) & set(patients[te]), "patient leak"
         ml = np.isin(y[tr], ML_CLASSES)          # train ML on learnable classes only
-        clf = clone(model).fit(X[tr][ml], y[tr][ml])
+        clf = train_model(X[tr][ml], y[tr][ml], groups=patients[tr][ml],
+                          verbose=False)
         y_pred[te], y_proba[te], shipped[te] = hybrid_predict(X[te], clf)
-        print(f"    fold {fold}: train={int(ml.sum())} (ml) / {len(tr)}  test={len(te)}")
+        params = {k: clf.get_params()[k]
+                  for k in ("n_estimators", "max_depth", "min_samples_split")}
+        fold_params.append({
+            "fold": fold,
+            "train_patients": int(len(np.unique(patients[tr]))),
+            "test_patients" : int(len(np.unique(patients[te]))),
+            "test_windows"  : int(len(te)),
+            "best_params"   : params,
+        })
+        print(f"    fold {fold}: train={int(ml.sum())} ml windows / "
+              f"{len(np.unique(patients[tr]))} patients  "
+              f"test={len(te)} windows / {len(np.unique(patients[te]))} patients  "
+              f"params={params}")
+    assert (y_pred >= 0).all()
     # Folds train on every row (original + AD8232-simulated copies, as the
-    # deployed model does) but this report scores the original signals only.
-    # The AD8232 copies are scored in outputs/reports/ecg_ad8232_eval.json.
+    # deployed model does; both copies share a patient, so they share a fold)
+    # but this report scores the original signals only. The AD8232 copies are
+    # scored in outputs/reports/ecg_ad8232_eval.json.
     orig = variants == VARIANT_ORIGINAL
     y_true, y_pred, y_proba, shipped = y_true[orig], y_pred[orig], y_proba[orig], shipped[orig]
-    print(f"  Out-of-fold predictions: {len(y_true)} samples (original signals)")
+    patients = patients[orig]
+    print(f"  Out-of-fold predictions: {len(y_true)} windows (original signals), "
+          f"{n_patients} patients")
 
-    # ---- Confusion matrix -----------------------------------------------
     cm = confusion_matrix(y_true, y_pred, labels=list(range(N_CLASSES)))
 
-    # ---- Overall metrics ------------------------------------------------
-    from sklearn.metrics import accuracy_score
-    acc = accuracy_score(y_true, y_pred)
-    accuracy_pct = acc * 100
+    # ---- Point estimates + patient-level bootstrap CIs -------------------
+    print(f"[3] Patient-level bootstrap ({N_BOOTSTRAP} draws over "
+          f"{n_patients} patients) ...")
+    boot = patient_bootstrap(y_true, y_pred, y_proba, patients)
+    accuracy_pct   = boot["accuracy"]["value"] * 100
+    macro_sens_pct = boot["macro_sens"]["value"] * 100
+    macro_spec_pct = boot["macro_spec"]["value"] * 100
+    roc_auc        = boot["roc_auc"]["value"]
 
-    # Macro sensitivity and specificity
-    sens_list, spec_list = [], []
-    for c in range(N_CLASSES):
-        tp = cm[c, c]
-        fn = cm[c, :].sum() - tp
-        fp = cm[:, c].sum() - tp
-        tn = cm.sum() - tp - fn - fp
-        sens_list.append(tp / (tp + fn) if (tp + fn) > 0 else 0.0)
-        spec_list.append(tn / (tn + fp) if (tn + fp) > 0 else 0.0)
-    macro_sens_pct = np.mean(sens_list) * 100
-    macro_spec_pct = np.mean(spec_list) * 100
-
-    # ROC-AUC of the ML sub-model (Normal/AFib/PVC only). y_proba carries real
-    # probabilities for ML_CLASSES; the rate classes are rule-decided and have no
-    # ML score (their columns are 0), so including them would be meaningless.
-    y_bin = label_binarize(y_true, classes=list(range(N_CLASSES)))
-    present = np.array([c for c in np.unique(y_true) if c in ML_CLASSES])
-    try:
-        roc_auc = roc_auc_score(
-            y_bin[:, present], y_proba[:, present],
-            average="macro", multi_class="ovr"
-        )
-    except Exception:
-        roc_auc = float("nan")
-
-    # ---- Per-class metrics with bootstrap CIs ---------------------------
-    print("[3] Computing bootstrap CIs (this may take a minute) ...")
+    class_patients = patients_per_class(y_true, patients)
     per_class_metrics = {}
     for c, cname in enumerate(CLASSES):
-        print(f"    {cname} ...")
-        per_class_metrics[cname] = per_class_metrics_with_ci(
-            y_true, y_pred, c, n_iter=N_BOOTSTRAP
-        )
+        per_class_metrics[cname] = {
+            m: boot[f"{cname}.{m}"]
+            for m in ("sensitivity", "specificity", "precision", "f1")
+        }
+        per_class_metrics[cname]["support"]  = int(np.sum(y_true == c))
+        per_class_metrics[cname]["patients"] = class_patients[cname]
 
     # ---- Failure & safety analysis --------------------------------------
     print("[4] Analysing failures ...")
@@ -670,7 +741,8 @@ def run_phase5():
     print("[5] Generating report ...")
     report_text = generate_report(
         y_true, y_pred, y_proba, roc_auc,
-        per_class_metrics, safety, confusions, dangerous, cm
+        per_class_metrics, safety, confusions, dangerous, cm,
+        boot=boot, n_patients=n_patients,
     )
     as_shipped = shipped_stats(y_true, shipped)
     report_text += (
@@ -683,21 +755,37 @@ def run_phase5():
     print(report_text)
 
     # ---- Save JSON summary ----------------------------------------------
+    def _r(v, nd=4):
+        return None if v is None or np.isnan(v) else round(float(v), nd)
+
+    def _ci(d):
+        return {"value": _r(d["value"]), "ci_low": _r(d["ci_low"]),
+                "ci_high": _r(d["ci_high"]), "n_defined": d["n_defined"]}
+
     json_data = {
         "timestamp"    : datetime.datetime.now().isoformat(),
+        "evaluation"   : {
+            "scheme": "nested 5-fold cross-validation grouped by patient "
+                      "(StratifiedGroupKFold); RF hyperparameters re-tuned in "
+                      "each outer fold on its training patients only",
+            "ci_method": f"patient-level cluster bootstrap, {N_BOOTSTRAP} draws, "
+                         "95% percentile interval",
+            "n_patients": n_patients,
+            "n_records" : int(len(np.unique(record_ids))),
+            "folds"     : fold_params,
+        },
         "notes"        : OPTIMISM_NOTES,
         "cv_samples"   : int(len(y_true)),
         "accuracy_pct" : round(accuracy_pct, 2),
         "macro_sens_pct": round(macro_sens_pct, 2),
         "macro_spec_pct": round(macro_spec_pct, 2),
-        "roc_auc"      : round(float(roc_auc), 4),
+        "roc_auc"      : _r(roc_auc),
+        "overall_ci"   : {k: _ci(boot[k]) for k in
+                          ("accuracy", "macro_sens", "macro_spec", "roc_auc",
+                           "fnr", "fpr")},
         "per_class"    : {
             cname: {
-                metric: {
-                    "value"  : round(vals["value"],    4),
-                    "ci_low" : round(vals["ci_low"],   4),
-                    "ci_high": round(vals["ci_high"],  4),
-                } if isinstance(vals, dict) else vals
+                metric: _ci(vals) if isinstance(vals, dict) else vals
                 for metric, vals in mdict.items()
             }
             for cname, mdict in per_class_metrics.items()
@@ -744,6 +832,11 @@ def _plot_bootstrap_metrics(per_class_metrics: dict) -> None:
         for c in classes
     ]]
 
+    # Undefined values/CIs (NaN) are drawn as 0 with no error bar.
+    sens_val, spec_val = np.nan_to_num(sens_val), np.nan_to_num(spec_val)
+    sens_err = np.clip(np.nan_to_num(np.array(sens_err)), 0, None)
+    spec_err = np.clip(np.nan_to_num(np.array(spec_err)), 0, None)
+
     x   = np.arange(len(classes))
     w   = 0.35
     fig, ax = plt.subplots(figsize=(10, 5))
@@ -757,7 +850,7 @@ def _plot_bootstrap_metrics(per_class_metrics: dict) -> None:
     ax.set_xticklabels(classes, fontsize=10)
     ax.set_ylabel("Metric (%)", fontsize=11)
     ax.set_ylim(0, 115)
-    ax.set_title("Per-class Sensitivity & Specificity (95 % CI)", fontweight="bold")
+    ax.set_title("Per-class Sensitivity & Specificity (95 % patient-bootstrap CI)", fontweight="bold")
     ax.legend(fontsize=9)
     ax.grid(axis="y", alpha=0.3)
     plt.tight_layout()

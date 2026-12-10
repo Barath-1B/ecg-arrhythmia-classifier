@@ -51,9 +51,9 @@
   },
   "all_windows": {
     "windows": 2880,
-    "same_diagnosis": 2647,
-    "changed_diagnosis": 233,
-    "agreement_pct": 91.9,
+    "same_diagnosis": 2643,
+    "changed_diagnosis": 237,
+    "agreement_pct": 91.8,
     "afib_calls": {
       "original": 263,
       "simulated": 262,
@@ -65,18 +65,18 @@
     },
     "diagnoses": {
       "original": {
-        "Normal": 1769,
-        "INCONCLUSIVE": 343,
+        "Normal": 1745,
+        "INCONCLUSIVE": 352,
         "AFib": 263,
-        "PVC": 429,
+        "PVC": 444,
         "Bradycardia": 71,
         "Ventricular Tachycardia": 2,
         "ERROR": 3
       },
       "simulated": {
-        "Normal": 1771,
-        "INCONCLUSIVE": 305,
-        "PVC": 471,
+        "Normal": 1759,
+        "INCONCLUSIVE": 311,
+        "PVC": 477,
         "AFib": 262,
         "Bradycardia": 68,
         "Ventricular Tachycardia": 3

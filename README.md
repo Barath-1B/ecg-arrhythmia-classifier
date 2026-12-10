@@ -54,8 +54,8 @@ browse a history of past analyses.
   NONE / LOW / MODERATE / HIGH severity flag
 - **Flask REST API** — `POST /api/analyze` accepts a CSV upload, returns JSON
 - **React + Vite web UI** — live recording, upload form, results display, probability chart, patient history
-- **Phase 5 clinical validation** — bootstrap 95% confidence intervals and a pass/fail
-  report against stated targets (currently failing, see below)
+- **Phase 5 clinical validation** — nested patient-level cross-validation, patient-bootstrap 95%
+  confidence intervals and a pass/fail report against stated targets (currently failing, see below)
 - **Automated tests + CI** — data-free Python and frontend tests run on every push, alongside
   `ruff` and a frontend build
 
@@ -122,11 +122,11 @@ anyone.
 > - **AFib detection on this device is simulated, not measured.** The model is now trained on every
 >   MIT-BIH window twice: as recorded, and after a software model of the AD8232 + UNO chain
 >   (`src/ecg_ad8232.py`). In record-level cross-validation on the simulated signals, AFib
->   sensitivity rose from **31.5% to 68.9%** (forced best guess) and from 16.4% to 58.7% as shipped,
->   close to the 69.8% on the original signals. See `outputs/reports/ecg_ad8232_eval.json`
+>   sensitivity rose from **32.4% to 69.1%** (forced best guess) and from 17.0% to 56.4% as shipped,
+>   close to the 70.0% on the original signals. See `outputs/reports/ecg_ad8232_eval.json`
 >   (regenerate with `python src/ecg_ad8232_eval.py`). In the agreement check, the number of
 >   30-second windows called AFib is now 262 on simulated signals against 263 on the originals
->   (before: 100 against 259), and 91.9% of all 2,880 windows keep the same diagnosis (before:
+>   (before: 100 against 259), and 91.8% of all 2,880 windows keep the same diagnosis (before:
 >   84.3%; `outputs/reports/ecg_ad8232_simulation.json`, `python src/ecg_afe_check.py`). The
 >   simulation has no electrode noise, motion or mains interference.
 > - **ST-elevation and "Possible MI" warnings from this device are unreliable in both directions.**
@@ -136,76 +136,103 @@ anyone.
 
 ## Performance Metrics
 
-Evaluated by **5-fold record-level cross-validation** over **4,946 windows** from the MIT-BIH
-Arrhythmia Database. The split is grouped by patient record, so a patient's overlapping
-windows never appear in both training and evaluation (leakage-free). Every window is scored
-out-of-fold by a system that never saw its record. The numbers grade the hybrid
-pipeline (Phase 2 rules first, then the Random Forest fallback), not a bare model. They come from `outputs/reports/ecg_clinical_validation_report.json`
-(regenerate with `python run_all.py`).
+Evaluated by **nested 5-fold patient-level cross-validation** over **4,946 windows from 45
+patients** (46 usable MIT-BIH records; records 201 and 202 are the same patient and are always
+kept together). Two things make these numbers patient-level end to end:
+
+- **Splits and tuning are by patient.** No patient's windows appear on both sides of a fold, and
+  the Random Forest hyperparameters are re-tuned *inside* each fold by a patient-grouped grid
+  search over that fold's training patients only. No scored patient influences any tuning
+  decision. (The Phase 2 rule thresholds are fixed clinical constants, not fitted to the data.)
+- **Confidence intervals resample patients, not windows.** Each record is cut into overlapping
+  30 s windows, so one patient contributes up to ~120 near-duplicate rows. The 95% CIs come
+  from a cluster bootstrap that draws *patients* with replacement (2,000 draws).
+
+The model trains on every window twice (as recorded and after the simulated AD8232 chain; both
+copies stay in the same fold), but these figures score the original MIT-BIH signals only.
+**They grade the hybrid pipeline that actually ships** — Phase 2 rules first, then the Random
+Forest fallback — not a bare model. They come from
+`outputs/reports/ecg_clinical_validation_report.json` (regenerate with `python run_all.py`).
 
 The classifier is split by design: the **ML model owns Normal / AFib / PVC** (all learnable,
-multi-record); the **deterministic rules own Bradycardia / Tachycardia** (rate-defined). See
+multi-patient); the **deterministic rules own Bradycardia / Tachycardia** (rate-defined). See
 [Methodology](#methodology-why-this-approach) for why.
 
-**The tool answers "INCONCLUSIVE" when it is unsure, on 14.7% of these windows.** The first table
+**The tool answers "INCONCLUSIVE" when it is unsure, on 13.3% of these windows.** The first table
 shows its real output, with INCONCLUSIVE counted as not detected. The tables after it force a best
 guess on every window, so that all of them can be scored.
 
 | | As shipped | Forced best guess |
 |---|---|---|
-| Accuracy | **74.4%** (87.3% of windows given one of the five labels) | 80.6% |
-| AFib sensitivity | **60.0%** | 69.8% |
-| PVC sensitivity | **45.0%** | 61.8% |
-| Arrhythmia read as Normal (target < 12%) | **13.9% — FAIL** | 25.1% — FAIL |
-| Normal flagged as arrhythmia (target < 8%) | **6.8% — met** | 10.8% — FAIL |
+| Accuracy | **74.9%** (86.4% of windows given one of the five labels) | 81.7% |
+| AFib sensitivity | **56.1%** | 69.2% |
+| PVC sensitivity | **50.9%** | 68.4% |
+| Arrhythmia read as Normal (target < 12%) | **14.1% — FAIL** | 21.2% — FAIL |
+| Normal flagged as arrhythmia (target < 8%) | **7.6% — met** | 10.6% — FAIL |
 
 Forced best guess, in detail:
 
-| Metric | Score | Target |
-|--------|-------|--------|
-| Overall accuracy (hybrid, 5 classes) | **80.6%** | — |
-| Macro sensitivity (5 classes) | **44.2%** | ≥ 85% — not met |
-| Macro specificity (5 classes) | **92.2%** | ≥ 90% — met |
-| **ML sub-model ROC-AUC** (Normal/AFib/PVC) | **0.935** | ≥ 0.90 — **met** |
+| Metric | Score | 95% CI (patient bootstrap) | Target |
+|--------|-------|----------------------------|--------|
+| Overall accuracy (hybrid, 5 classes) | **81.7%** | 74.1–88.6% | — |
+| Macro sensitivity (5 classes) | **45.4%** | 38.7–64.4% | ≥ 85% — not met |
+| Macro specificity (5 classes) | **93.0%** | 90.0–95.5% | ≥ 90% — met |
+| **ML sub-model ROC-AUC** (Normal/AFib/PVC) | **0.943** | 0.906–0.971 | ≥ 0.90 — met |
 
-Per-class results (bootstrap 95% CI on out-of-fold predictions):
+Per-class results (95% patient-bootstrap CI on out-of-fold predictions). *Patients* is how many
+distinct patients contribute windows to that class; it, not the window count, is the real
+sample size.
 
-| Class | Owner | Sensitivity | Specificity | Precision | F1 | Support |
-|-------|-------|-------------|-------------|-----------|-----|---------|
-| Normal | ML | 89.2% (88.2–90.3%) | 74.9% (72.7–77.1%) | 89.8% | 0.895 | 3,526 |
-| AFib | ML | 69.8% (65.7–74.1%) | 97.0% (96.5–97.5%) | 71.4% | 0.706 | 487 |
-| PVC | ML | 61.8% (58.4–65.2%) | 91.1% (90.2–92.0%) | 57.6% | 0.596 | 809 |
-| Bradycardia | rules | 0.0% | 97.9% (97.5–98.3%) | 0.0% | 0.000 | 119 |
-| Tachycardia | rules | 0.0% | 100.0% | 0.0% | 0.000 | 5 |
+| Class | Owner | Sensitivity | Specificity | Precision | F1 | Windows | Patients |
+|-------|-------|-------------|-------------|-----------|-----|---------|----------|
+| Normal | ML | 89.4% (82.3–95.1%) | 78.8% (64.2–90.3%) | 91.3% | 0.903 | 3,526 | 38 |
+| AFib | ML | 69.2% (39.5–96.9%) | 97.7% (94.6–99.7%) | 76.6% | 0.727 | 487 | 7 |
+| PVC | ML | 68.4% (46.9–84.5%) | 90.4% (83.9–95.5%) | 58.1% | 0.628 | 809 | 19 |
+| Bradycardia | rules | 0.0% | 97.9% (94.7–99.8%) | 0.0% | 0.000 | 119 | 1 |
+| Tachycardia | rules | 0.0% | 100.0% | n/a (never predicted) | n/a | 5 | 3 |
 
 > **Known limitations (read this).** This is a screening prototype, not a medical device, and it
 > does not meet its own safety targets.
 > - **These figures are for MIT-BIH recordings, not for the AD8232 device.** See
 >   [Hardware](#hardware-ad8232--arduino-uno).
-> - **They are slightly optimistic.** The P-wave threshold and the model settings were chosen using
->   records that are also scored here. The confidence intervals are too narrow, because they
->   resample overlapping windows rather than patients.
-> - **PVC in 30-second windows stays hard**: 29% of PVC windows are read as Normal.
-> - **Bradycardia and Tachycardia are at zero.** In MIT-BIH they come from a *single* record (232,
->   ~59 bpm, above the `HR < 50` rule) and *three* records / 5 windows. That is too little to learn
->   from under record-grouped CV, so they are handed to the rate rules, which do not fire on these
->   borderline records. Fixing this needs a larger, more balanced dataset.
-> - **Macro sensitivity is low** largely because it averages in those two zeros.
+> - **The intervals are wide because the patient count is small.** AFib comes from only 7
+>   patients, so its sensitivity is anywhere from about 40% to 97%.
+> - **Slightly optimistic:** the P-wave baseline and threshold were chosen on MIT-BIH itself.
+> - **PVC in 30-second windows stays hard**: 23.5% of PVC windows are read as Normal; most missed
+>   PVCs fall below the 15%-ectopy labelling threshold.
+> - **Bradycardia and Tachycardia are zero, and that is the truthful number.** In MIT-BIH
+>   these rhythms come from a *single* patient (record 232, ~59 bpm — borderline, above the
+>   `HR < 50` rule) and *three* patients / 5 windows respectively. The rate rules mostly do
+>   not fire on them. Fixing this needs a larger, balanced corpus (e.g. PTB-XL, 21,837 records).
+> - **Macro sensitivity (45.4%) is low by construction**: it averages five classes, two of
+>   which are the structural zeros above.
 
-**Safety checks (arrhythmia vs Normal), forced best guess:**
-- False-negative rate (arrhythmia read as Normal): **25.1%** (356/1420) — target < 12% — **FAIL**
-- False-positive rate (Normal flagged): **10.8%** (380/3526) — target < 8% — **FAIL**
-- Overall safety gate: **FAIL**
+**Clinical safety checks (arrhythmia vs Normal), forced best guess:**
+- False-negative rate (arrhythmia read as Normal): **21.2%** (301/1420 windows),
+  95% CI 9.7–35.8% — target < 12% — **FAIL**
+- False-positive rate (Normal flagged): **10.6%** (373/3526 windows), 95% CI 4.9–17.7% —
+  target < 8% — **FAIL**
+- Overall clinical-safety gate: **FAIL** — appropriate for a research prototype that is *not*
+  FDA cleared. Do not read these numbers as clearance.
 
-> **What changed in the latest retrain.** Each training window is now also passed through the
-> simulated AD8232 + UNO chain and added as a second copy with the same label, so the model learns
-> what AFib looks like after the device's 0.5–40 Hz filter. Both copies of a window stay in the same
-> fold. The figures above still score the original MIT-BIH signals only. On them, compared with the
-> previous model on forced best guesses, the false-negative rate fell from 29.4% to 25.1% and AFib
-> sensitivity is about the same (70.8% to 69.8%), but **AFib precision fell from 86.9% to 71.4%**
-> and the false-positive rate rose from 9.2% to 10.8%: the tool now calls AFib more often, also
-> when it is wrong. That is the price of catching AFib on the device; see
-> [Hardware](#hardware-ad8232--arduino-uno).
+> **What changed in the latest retrain.** Two changes landed together:
+> - **Patient-level evaluation.** Splits, hyperparameter tuning and the bootstrap now group by
+>   patient (records 201/202 together), with the grid search re-run inside every fold. Tuning by
+>   patient picks shallower trees (`max_depth` 10 in all 5 folds and in the deployed model) that
+>   memorise individual patients less. The intervals are now several times wider: they describe
+>   45 patients rather than 4,946 windows.
+> - **AD8232 augmentation.** Each training window is also passed through the simulated AD8232 +
+>   UNO chain and added as a second copy with the same label, so the model learns what AFib looks
+>   like after the device's 0.5–40 Hz filter.
+>
+> Compared with the previous record-level figures (80.6% accuracy, 0.935 ROC-AUC, 25.1% FNR,
+> 10.8% FPR on forced best guesses), missed arrhythmias fall to 21.2% and false alarms are about
+> the same (10.6%); accuracy and ROC-AUC barely move (changing the fold seed alone moves accuracy
+> by about ±2 points).
+>
+> Earlier still, the README reported 87.5% accuracy / 61.8% macro sensitivity / 0.864 ROC-AUC
+> over "1,546 windows." Those predated a rhythm-code labelling correction (`(B`/`(T` are
+> ventricular bigeminy/trigeminy → PVC, not brady/tachy) and are unreproducible.
 
 ---
 
@@ -224,7 +251,7 @@ the best of both worlds: determinism where possible, learned generalisation wher
 
 **The two arrhythmia families are split on purpose.** Bradycardia and Tachycardia are defined by
 heart *rate*, and in MIT-BIH they come from just one and three records respectively — too few to
-learn under record-grouped cross-validation (any fold holding out that record trains on zero
+learn under patient-grouped cross-validation (any fold holding out that patient trains on zero
 examples, guaranteeing 0% recall). So they are owned by the deterministic rate rules (`HR < 50`
 / `HR > 120`), which are exactly the right tool for a rate threshold. The Random Forest trains
 only on Normal / AFib / PVC, which are multi-record and genuinely learnable; leaving out the
