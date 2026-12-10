@@ -22,7 +22,6 @@ Clinical thresholds are based on:
 
 import numpy as np
 
-
 # =============================================================================
 # 1. CLINICAL THRESHOLDS  (all values have clinical references)
 # =============================================================================
@@ -243,11 +242,11 @@ def print_diagnosis(result: dict, label: str = "") -> None:
     print(f"  Severity        : {result['severity']}")
     print(f"  Recommendation  : {result['recommendation']}")
     if result["warnings"]:
-        print(f"  Warnings:")
+        print("  Warnings:")
         for w in result["warnings"]:
             print(f"    [!] {w}")
     else:
-        print(f"  Warnings        : none")
+        print("  Warnings        : none")
     print(f"  {'='*50}")
 
 
@@ -449,7 +448,7 @@ def run_phase2():
         "SDNN < 50 ms did not generate Low HRV warning!"
     print("  [PASS] SDNN < 50 ms generates Low HRV warning")
 
-    print(f"\n  All safety checks passed.")
+    print("\n  All safety checks passed.")
     print("\n" + "="*60)
     print("  PHASE 2 COMPLETE")
     print("="*60)

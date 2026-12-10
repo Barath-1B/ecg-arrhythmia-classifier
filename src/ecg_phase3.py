@@ -14,7 +14,7 @@ Class labels
   3  Bradycardia
   4  Sinus Tachycardia
 
-Targets (from FDA 510(k) requirements)
+Targets (set by this project, not a regulatory standard)
 ---------------------------------------
   Accuracy   >= 85 %
   Sensitivity >= 85 %  (macro-averaged recall)
@@ -22,26 +22,32 @@ Targets (from FDA 510(k) requirements)
   ROC-AUC    >= 0.90
 """
 
+import json
 import os
 import sys
-import warnings
-import json
 import time
-import numpy as np
+import warnings
+
 import matplotlib
+import numpy as np
+
 matplotlib.use("Agg")
+import joblib
 import matplotlib.pyplot as plt
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.model_selection import (
-    StratifiedKFold, StratifiedGroupKFold, GroupShuffleSplit, GridSearchCV, train_test_split
-)
 from sklearn.base import clone
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
-    confusion_matrix, classification_report,
-    roc_auc_score, roc_curve, accuracy_score
+    accuracy_score,
+    confusion_matrix,
+    roc_auc_score,
+    roc_curve,
+)
+from sklearn.model_selection import (
+    GridSearchCV,
+    GroupShuffleSplit,
+    StratifiedGroupKFold,
 )
 from sklearn.preprocessing import label_binarize
-import joblib
 
 warnings.filterwarnings("ignore")
 
@@ -59,8 +65,11 @@ REPORTS_DIR = os.path.join(ROOT, "outputs", "reports")
 # Add src/ to path so we can import Phase 1/2 helpers
 sys.path.insert(0, _HERE)
 from ecg_phase1 import (
-    FS, FEATURE_KEYS, load_mitbih_record, detect_r_peaks, extract_features,
+    FEATURE_KEYS,
+    FS,
     _mlii_channel,
+    detect_r_peaks,
+    extract_features,
 )
 from ecg_phase2 import classify_ecg
 
@@ -300,8 +309,6 @@ def build_dataset(verbose: bool = True) -> tuple:
             record_ids.append(rec_id)  # track source record for stratification
 
         if verbose:
-            class_counts = {c: y_labels.count(i)
-                            for i, c in enumerate(CLASSES)}
             print(f"  Record {rec_id:4d}: total windows so far = {len(X_rows)}")
 
     X = np.array(X_rows, dtype=np.float64)
@@ -311,7 +318,7 @@ def build_dataset(verbose: bool = True) -> tuple:
     if verbose:
         print(f"\n  Dataset shape  : {X.shape}")
         unique, counts = np.unique(y, return_counts=True)
-        for u, c in zip(unique, counts):
+        for u, c in zip(unique, counts, strict=True):
             print(f"    Class {u} ({CLASSES[u]:<15}): {c} samples")
 
     return X, y, record_ids
@@ -322,10 +329,11 @@ def build_dataset(verbose: bool = True) -> tuple:
 # =============================================================================
 
 def train_model(X_train: np.ndarray, y_train: np.ndarray,
-                verbose: bool = True) -> RandomForestClassifier:
+                groups: np.ndarray, verbose: bool = True) -> RandomForestClassifier:
     """
-    Grid-search over RF hyperparameters using stratified 5-fold CV,
-    optimising for weighted F1.
+    Grid-search over RF hyperparameters using stratified 5-fold CV grouped by
+    record (`groups`), optimising for weighted F1. Windows overlap by 50 %, so
+    ungrouped folds would reward hyperparameters that memorise a record.
 
     Returns the best fitted estimator.
     """
@@ -341,10 +349,10 @@ def train_model(X_train: np.ndarray, y_train: np.ndarray,
         n_jobs=-1,
     )
 
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
+    cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
 
     if verbose:
-        print("\n  Running GridSearchCV (stratified 5-fold, scoring=f1_weighted) ...")
+        print("\n  Running GridSearchCV (record-grouped 5-fold, scoring=f1_weighted) ...")
         t0 = time.time()
 
     gs = GridSearchCV(
@@ -356,7 +364,7 @@ def train_model(X_train: np.ndarray, y_train: np.ndarray,
         refit=True,
         verbose=0,
     )
-    gs.fit(X_train, y_train)
+    gs.fit(X_train, y_train, groups=groups)
 
     if verbose:
         elapsed = time.time() - t0
@@ -432,11 +440,11 @@ def evaluate_model(model, X_test: np.ndarray, y_test: np.ndarray,
         roc_auc = float("nan")
 
     # ---- Feature importance ----------------------------------------------
-    importances = dict(zip(FEATURE_KEYS, model.feature_importances_))
+    importances = dict(zip(FEATURE_KEYS, model.feature_importances_, strict=True))
 
     # ---- Print report ----------------------------------------------------
     print(f"\n  {'='*62}")
-    print(f"  EVALUATION REPORT")
+    print("  EVALUATION REPORT")
     print(f"  {'='*62}")
     print(f"  Accuracy    : {acc*100:.2f}%")
     print(f"  Macro sens  : {macro_sens*100:.2f}%")
@@ -451,7 +459,7 @@ def evaluate_model(model, X_test: np.ndarray, y_test: np.ndarray,
               f"{m['specificity']*100:6.1f} {m['precision']*100:6.1f} "
               f"{m['f1']*100:6.1f} {m['support']:8d}")
 
-    print(f"\n  Confusion matrix (rows=true, cols=pred):")
+    print("\n  Confusion matrix (rows=true, cols=pred):")
     header = "  {:>12}".format("") + "".join(
         f"  {c[:6]:>6}" for c in CLASSES
     )
@@ -462,7 +470,7 @@ def evaluate_model(model, X_test: np.ndarray, y_test: np.ndarray,
         )
         print(row_str)
 
-    print(f"\n  Feature importances (top 5):")
+    print("\n  Feature importances (top 5):")
     sorted_fi = sorted(importances.items(), key=lambda x: -x[1])
     for fname, imp in sorted_fi[:5]:
         bar = "=" * int(imp * 40)
@@ -470,7 +478,7 @@ def evaluate_model(model, X_test: np.ndarray, y_test: np.ndarray,
 
     # ---- Performance targets check ---------------------------------------
     print(f"\n  {'='*62}")
-    print(f"  PERFORMANCE TARGETS")
+    print("  PERFORMANCE TARGETS")
     print(f"  {'='*62}")
     _check("Accuracy   >= 85 %", acc * 100,   85.0)
     _check("Macro Sens >= 85 %", macro_sens * 100, 85.0)
@@ -604,7 +612,7 @@ def run_phase3(skip_build: bool = False,
         record_ids = data.get("record_ids", None)  # backward compatibility
         print(f"  Loaded X={X.shape}, y={y.shape}")
         unique, counts = np.unique(y, return_counts=True)
-        for u, c in zip(unique, counts):
+        for u, c in zip(unique, counts, strict=True):
             print(f"    Class {u} ({CLASSES[u]:<15}): {c} samples")
     else:
         print("\n[1] Building dataset from MIT-BIH records ...")
@@ -645,7 +653,6 @@ def run_phase3(skip_build: bool = False,
 
     X_train, X_val = X_trainval[train_idx], X_trainval[val_idx]
     y_train, y_val = y_trainval[train_idx], y_trainval[val_idx]
-    record_ids_train = record_ids_trainval[train_idx]
 
     print(f"  Train : {len(X_train)} samples")
     print(f"  Val   : {len(X_val)}   samples")
@@ -653,7 +660,8 @@ def run_phase3(skip_build: bool = False,
 
     # ---- Step 3: train --------------------------------------------------
     print("\n[3] Training Random Forest ...")
-    model = train_model(X_train, y_train, verbose=True)
+    model = train_model(X_train, y_train,
+                        groups=record_ids_trainval[train_idx], verbose=True)
 
     # ---- Step 4: validation set -----------------------------------------
     print("\n[4] Validation-set evaluation:")
@@ -726,8 +734,8 @@ def run_phase3(skip_build: bool = False,
               f"(predicted: {CLASSES[vt_pred]})")
     else:
         assert rule_result["diagnosis"] != "Normal Sinus Rhythm", (
-            f"SAFETY FAIL: VT features classified as Normal Sinus Rhythm "
-            f"by clinical rules!"
+            "SAFETY FAIL: VT features classified as Normal Sinus Rhythm "
+            "by clinical rules!"
         )
         print(f"  [PASS] VT features caught by clinical rules "
               f"(diagnosis: {rule_result['diagnosis']}) -- ML never consulted")

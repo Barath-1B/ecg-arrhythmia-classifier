@@ -4,10 +4,10 @@ import numpy as np
 import pytest
 
 from ecg_analyzer import (
+    FLAT_STD_THRESHOLD,
+    MIN_DURATION_S,
     check_signal_quality,
     load_ecg_csv,
-    MIN_DURATION_S,
-    FLAT_STD_THRESHOLD,
 )
 
 SR = 360

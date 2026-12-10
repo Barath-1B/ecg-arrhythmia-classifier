@@ -18,6 +18,12 @@ export default function Header() {
           New Analysis
         </NavLink>
         <NavLink
+          to="/live"
+          className={({ isActive }) => 'nav-link' + (isActive ? ' active' : '')}
+        >
+          Live Recording
+        </NavLink>
+        <NavLink
           to="/dashboard"
           className={({ isActive }) => 'nav-link' + (isActive ? ' active' : '')}
         >

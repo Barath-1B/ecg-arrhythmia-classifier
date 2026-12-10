@@ -19,20 +19,22 @@ Requires:  ecg_model.joblib  (trained RF)
            ecg_dataset_cache.npz  (feature matrix + labels)
 """
 
+import datetime
+import json
 import os
 import sys
-import json
-import datetime
 import warnings
-import numpy as np
+
 import matplotlib
+import numpy as np
+
 matplotlib.use("Agg")
+import joblib
 import matplotlib.pyplot as plt
+from sklearn.base import clone
 from sklearn.metrics import confusion_matrix, roc_auc_score
 from sklearn.model_selection import StratifiedGroupKFold
-from sklearn.base import clone
 from sklearn.preprocessing import label_binarize
-import joblib
 
 warnings.filterwarnings("ignore")
 
@@ -41,10 +43,10 @@ ROOT         = os.path.dirname(_HERE)
 sys.path.insert(0, _HERE)
 
 # Reuse the exact deployed decision logic rather than re-deriving it here.
+from ecg_analyzer import CONFIDENCE_THRESHOLD, _canonical_diagnosis
 from ecg_phase1 import FEATURE_KEYS
 from ecg_phase2 import classify_ecg
 from ecg_phase3 import ML_CLASSES
-from ecg_analyzer import _canonical_diagnosis
 
 CLASSES      = ["Normal", "AFib", "PVC", "Bradycardia", "Tachycardia"]
 N_CLASSES    = len(CLASSES)
@@ -53,6 +55,14 @@ N_CLASSES    = len(CLASSES)
 RATE_CLASSES = tuple(c for c in range(N_CLASSES) if c not in ML_CLASSES)  # (3, 4)
 RANDOM_STATE = 42
 N_BOOTSTRAP  = 2000   # iterations for 95 % CI
+
+# Known ways these figures can flatter the system; printed in both reports.
+OPTIMISM_NOTES = [
+    "Slightly optimistic: the P-wave baseline and threshold were chosen on MIT-BIH itself",
+    "Slightly optimistic: RF hyperparameters were tuned on records that are also scored here",
+    "Folds are grouped by record, not person (records 201 and 202 are the same person)",
+    "95% CIs resample overlapping windows, not patients, so they are too narrow",
+]
 
 PLOTS_DIR    = os.path.join(ROOT, "outputs", "plots")
 REPORTS_DIR  = os.path.join(ROOT, "outputs", "reports")
@@ -66,7 +76,11 @@ REPORT_JSON  = os.path.join(REPORTS_DIR, "ecg_clinical_validation_report.json")
 # 0. HYBRID PREDICTOR (what actually ships)
 # =============================================================================
 
-def hybrid_predict(X: np.ndarray, clf) -> np.ndarray:
+# Non-class outcomes in the `shipped` array returned by hybrid_predict
+INCONCLUSIVE, VT = -1, -2
+
+
+def hybrid_predict(X: np.ndarray, clf) -> tuple:
     """
     Predict class indices with the DEPLOYED decision path (predict_combined),
     operating on cached feature vectors instead of raw signals.
@@ -78,23 +92,52 @@ def hybrid_predict(X: np.ndarray, clf) -> np.ndarray:
     Note on scoring: the shipped tool may return "INCONCLUSIVE" when both the
     rules abstain and ML confidence < CONFIDENCE_THRESHOLD. For a scorable
     confusion matrix we take the ML best guess in that case (forced choice), so
-    every window gets a class in 0..4. This can only understate the deployed
-    system's caution, never overstate its accuracy on windows it does decide.
+    every window gets a class in 0..4. That overstates how often the tool names
+    an arrhythmia, so the real outcome is returned too and reported separately.
+
+    Returns
+    -------
+    preds   : forced-choice class index per window
+    proba   : ML probabilities, shape (n, N_CLASSES)
+    shipped : what predict_combined would return: a class index, INCONCLUSIVE or VT
     """
     raw = clf.predict_proba(X)
     proba = np.zeros((len(X), N_CLASSES))
     for col_idx, cls_idx in enumerate(clf.classes_):
         proba[:, cls_idx] = raw[:, col_idx]
 
-    preds = np.empty(len(X), dtype=int)
+    preds   = np.empty(len(X), dtype=int)
+    shipped = np.empty(len(X), dtype=int)
     for i in range(len(X)):
         features = {k: float(X[i, j]) for j, k in enumerate(FEATURE_KEYS)}
         canon = _canonical_diagnosis(classify_ecg(features)["diagnosis"])
         if canon in CLASSES:
-            preds[i] = CLASSES.index(canon)         # rule owns this window
+            preds[i] = shipped[i] = CLASSES.index(canon)   # rule owns this window
         else:                                       # INCONCLUSIVE / VT -> ML
             preds[i] = int(np.argmax(proba[i]))
-    return preds, proba
+            if canon != "INCONCLUSIVE":
+                shipped[i] = VT
+            elif proba[i].max() >= CONFIDENCE_THRESHOLD:
+                shipped[i] = preds[i]
+            else:
+                shipped[i] = INCONCLUSIVE
+    return preds, proba, shipped
+
+
+def shipped_stats(y_true: np.ndarray, shipped: np.ndarray) -> dict:
+    """Score the tool's real output. INCONCLUSIVE counts as not detected."""
+    def pct(mask):
+        return round(100.0 * float(np.mean(mask)), 2) if len(mask) else None
+    labelled = shipped >= 0
+    return {
+        "inconclusive_pct"         : pct(shipped == INCONCLUSIVE),
+        "accuracy_pct"             : pct(shipped == y_true),
+        "accuracy_when_labelled_pct": pct((shipped == y_true)[labelled]),
+        "sensitivity_pct"          : {name: pct(shipped[y_true == c] == c)
+                                      for c, name in enumerate(CLASSES)},
+        "false_negative_rate"      : pct(shipped[y_true != 0] == 0),
+        "false_positive_rate"      : pct(~np.isin(shipped[y_true == 0], (0, INCONCLUSIVE))),
+    }
 
 
 # =============================================================================
@@ -243,9 +286,6 @@ def clinical_safety_stats(y_true: np.ndarray, y_pred: np.ndarray) -> dict:
     FNR = missed arrhythmias / total arrhythmias  [target < 12 %]
     FPR = false alarms / total normal recordings   [target < 8 %]
     """
-    arrhythmia_mask = y_true != 0
-    normal_mask     = y_true == 0
-
     # False negatives: arrhythmia predicted as Normal
     fn = int(np.sum((y_true != 0) & (y_pred == 0)))
     tp = int(np.sum((y_true != 0) & (y_pred != 0)))
@@ -324,12 +364,12 @@ def generate_report(y_true: np.ndarray, y_pred: np.ndarray,
 
     # Title
     h1("CLINICAL VALIDATION SUMMARY")
-    lines.append(f"  Device        : Portable ECG Monitor with Arrhythmia Detector")
+    lines.append("  Device        : Portable ECG Monitor with Arrhythmia Detector")
     lines.append("  Algorithm     : Pan-Tompkins + hybrid (Phase 2 rules -> Random Forest)")
     lines.append("                  ML owns Normal/AFib/PVC; rules own Bradycardia/Tachycardia")
     lines.append(f"  Report date   : {now}")
-    lines.append(f"  Intended use  : Research/education screening prototype (adults)")
-    lines.append(f"  Regulatory    : NOT FDA cleared -- not a medical device")
+    lines.append("  Intended use  : Research/education screening prototype (adults)")
+    lines.append("  Regulatory    : NOT FDA cleared -- not a medical device")
 
     # 1. Per-class performance
     h2("1. PER-CLASS PERFORMANCE (5-fold record-level cross-validation, out-of-fold)")
@@ -473,6 +513,7 @@ def generate_report(y_true: np.ndarray, y_pred: np.ndarray,
         "Short recordings (< 30 s) provide less reliable HRV metrics",
         f"Overall accuracy ~{accuracy_pct:.0f}%; clinical judgment required for borderline cases",
         "Algorithm trained on MIT-BIH database (1975-1980); may not reflect modern demographics",
+        *OPTIMISM_NOTES,
     ]
     for lim in limits:
         lines.append(f"  - {lim}")
@@ -523,7 +564,7 @@ def run_phase5():
     os.makedirs(REPORTS_DIR, exist_ok=True)
 
     print("\n" + "=" * 65)
-    print("  PHASE 5 -- Clinical Validation & FDA Documentation")
+    print("  PHASE 5 -- Clinical Validation")
     print("=" * 65)
 
     # ---- Load model and dataset -----------------------------------------
@@ -537,7 +578,7 @@ def run_phase5():
         print("  Run Phase 3 first:  python ecg_phase3.py")
         return
 
-    print(f"\n[1] Loading model and dataset ...")
+    print("\n[1] Loading model and dataset ...")
     model = joblib.load(MODEL_PATH)
     data  = np.load(DATASET_PATH)
     X, y  = data["X"], data["y"]
@@ -561,11 +602,12 @@ def run_phase5():
     y_true = y
     y_pred  = np.full(len(y), -1, dtype=int)
     y_proba = np.zeros((len(y), N_CLASSES))
+    shipped = np.full(len(y), INCONCLUSIVE, dtype=int)
     sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
     for fold, (tr, te) in enumerate(sgkf.split(X, y, groups=record_ids), 1):
         ml = np.isin(y[tr], ML_CLASSES)          # train ML on learnable classes only
         clf = clone(model).fit(X[tr][ml], y[tr][ml])
-        y_pred[te], y_proba[te] = hybrid_predict(X[te], clf)
+        y_pred[te], y_proba[te], shipped[te] = hybrid_predict(X[te], clf)
         print(f"    fold {fold}: train={int(ml.sum())} (ml) / {len(tr)}  test={len(te)}")
     print(f"  Out-of-fold predictions: {len(y_true)} samples")
 
@@ -623,12 +665,20 @@ def run_phase5():
         y_true, y_pred, y_proba, roc_auc,
         per_class_metrics, safety, confusions, dangerous, cm
     )
+    as_shipped = shipped_stats(y_true, shipped)
+    report_text += (
+        "\n\n  AS SHIPPED\n"
+        "  The figures above force a best guess on every window. The tool itself\n"
+        "  answers INCONCLUSIVE when unsure, counted below as not detected.\n"
+        + json.dumps(as_shipped, indent=2) + "\n"
+    )
     write_report(report_text, REPORT_PATH)
     print(report_text)
 
     # ---- Save JSON summary ----------------------------------------------
     json_data = {
         "timestamp"    : datetime.datetime.now().isoformat(),
+        "notes"        : OPTIMISM_NOTES,
         "cv_samples"   : int(len(y_true)),
         "accuracy_pct" : round(accuracy_pct, 2),
         "macro_sens_pct": round(macro_sens_pct, 2),
@@ -649,6 +699,7 @@ def run_phase5():
         "failure_analysis"              : confusions,
         "dangerous_misclassifications"  : dangerous,
         "clinical_safety"               : safety,
+        "as_shipped"                    : as_shipped,
     }
     with open(REPORT_JSON, "w") as f:
         json.dump(json_data, f, indent=2)

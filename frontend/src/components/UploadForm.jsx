@@ -22,7 +22,7 @@ export default function UploadForm({ onSubmit, loading }) {
     }
 
     try {
-      const info = await validateAndParseECGFile(selectedFile, samplingRate)
+      const info = await validateAndParseECGFile(selectedFile)
       setFileInfo(info)
       setFile(selectedFile)
     } catch (err) {
@@ -81,7 +81,7 @@ export default function UploadForm({ onSubmit, loading }) {
           <div className="file-info" role="status">
             <span className="file-name">📄 {fileInfo.name}</span>
             <span className="file-meta">
-              {fileInfo.size} &bull; {fileInfo.rows.toLocaleString()} samples &bull; ~{fileInfo.duration} s
+              {fileInfo.size} &bull; {fileInfo.rows.toLocaleString()} samples &bull; ~{(fileInfo.rows / samplingRate).toFixed(1)} s
             </span>
           </div>
         )}

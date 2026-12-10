@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 import ecg_phase1
-from ecg_phase1 import detect_r_peaks, extract_features, FEATURE_KEYS, FS
+from ecg_phase1 import FEATURE_KEYS, FS, detect_r_peaks, extract_features
 
 
 # --------------------------------------------------------------------------
@@ -129,3 +129,38 @@ def test_extract_features_returns_finite_hr_on_clean_signal():
     assert not np.isnan(feats["hr_mean"])
     # 0.8 s RR -> ~75 bpm
     assert 60.0 <= feats["hr_mean"] <= 90.0
+
+
+# --------------------------------------------------------------------------
+# P-wave ratio: must not depend on the recording's DC offset.
+# --------------------------------------------------------------------------
+def _ecg_with_p_waves(p_every=2, p_amp=0.3):
+    """Synthetic beats where every `p_every`-th beat has a P-wave 150 ms before R."""
+    sig, locs = _synthetic_ecg(n_beats=12)
+    half = int(0.04 * FS)
+    bump = p_amp * np.hanning(2 * half + 1)
+    for c in locs[::p_every]:
+        p = c - int(0.15 * FS)
+        sig[p - half:p + half + 1] += bump
+    return sig, locs
+
+
+@pytest.mark.parametrize("offset", [-5.0, -0.3, 0.3, 1.65, 5.0])
+def test_p_wave_ratio_ignores_dc_offset(offset):
+    sig, locs = _ecg_with_p_waves(p_amp=0.6)
+    assert ecg_phase1._estimate_p_wave_ratio(sig, locs, FS) == 0.5
+    assert ecg_phase1._estimate_p_wave_ratio(sig + offset, locs, FS) == 0.5
+
+
+@pytest.mark.parametrize("p_amp", [0.3, -0.3])
+def test_p_wave_ratio_counts_upright_and_inverted_p(p_amp):
+    sig, locs = _ecg_with_p_waves(p_every=1, p_amp=p_amp)
+    assert ecg_phase1._estimate_p_wave_ratio(sig, locs, FS) == 1.0
+
+
+def test_p_wave_ratio_nan_when_not_measurable():
+    sig, _ = _synthetic_ecg()
+    # Only beat is too close to the start for a P window.
+    assert np.isnan(ecg_phase1._estimate_p_wave_ratio(sig, np.array([10]), FS))
+    # Flat signal: no R amplitude to compare with.
+    assert np.isnan(ecg_phase1._estimate_p_wave_ratio(np.ones(4000), np.array([2000]), FS))
